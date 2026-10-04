@@ -85,6 +85,12 @@ graphify-out/
 .history/
 .ionide/
 
+# ─── Claude Code / Skills ─────────────────────────────────────────────────
+# .agents/skills/ COMMIT EDİLİR — ekip aynı skill'leri kullansın.
+# .claude/skills/ ise sadece platform-specific SYMLINK'ler (otomatik kurulur).
+.claude/skills/
+.claude/settings.local.json
+
 # ─── OS artifact ──────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
