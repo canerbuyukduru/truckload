@@ -14,6 +14,9 @@
 // Hiçbir strateji 2+ blok vermezse tek blok döner.
 
 const ARROW_RE = /➡️|⟶|⇒|→|=>|>>|➜|⇨/u;
+// Nokta ayraçları: "…" (U+2026 ellipsis), "...", "...." gibi 3+ nokta dizisi
+// "MANİSA SALİHLİ…BİNGÖL" veya "SAKARYA....İZMİR" rota göstergeleridir.
+const DOT_ROUTE_RE = /…|\.{3,}/u;
 const DASH_ROUTE_RE =
   /\b[\p{L}][\p{L}.]{1,}\s*[-/]\s*[\p{L}][\p{L}.]{1,}/u;
 const NUMBERED_PREFIX_RE = /^\s*\(?\d{1,2}[.)\-:]\s+/;
@@ -37,6 +40,7 @@ export interface IlanBlock {
     | 'arrow'
     | 'numbered'
     | 'separator'
+    | 'dot_route'
     | 'dash_route'
     | 'phone_anchor'
     | 'blank_line';
@@ -44,7 +48,12 @@ export interface IlanBlock {
 
 /// Mesajdan ilan bloklarını üret.
 export function splitIntoBlocks(text: string): IlanBlock[] {
-  const rawLines = text.split(/\r?\n/);
+  // Duplicate-concatenated mesaj tespit: aynı mesaj iki kez üst üste
+  // yapıştırılmışsa (WhatsApp forward hatası, copy-paste accident) ilk yarıyı al.
+  const dedup = detectAndTrimDuplicate(text);
+  const effectiveText = dedup ?? text;
+
+  const rawLines = effectiveText.split(/\r?\n/);
   const lines = rawLines.map((l) => l.trim());
   const nonEmpty = lines.filter((l) => l.length > 0);
 
@@ -52,11 +61,19 @@ export function splitIntoBlocks(text: string): IlanBlock[] {
     return [{ text, anchor: text, strategy: 'single' }];
   }
 
-  // Hiyerarşik dene: ilki 2+ blok verirse döndür.
+  // ─── HIYERARŞI ────────────────────────────────────────────────────────
+  // Ok (ARROW) en net rota göstergesidir. 1 ok VARSA = tek-rota ilan, diğer
+  // stratejilere KESİNLİKLE düşme (phone/blank_line bu durumda yanlış patlar).
+  const arrowCount = countArrowLines(lines);
+  if (arrowCount === 1) {
+    return [{ text: effectiveText, anchor: effectiveText, strategy: 'single' }];
+  }
+
   const tryOrder: Array<() => IlanBlock[] | null> = [
     () => trySplitByArrow(lines),
     () => trySplitByNumberedList(lines),
     () => trySplitBySeparator(lines, rawLines),
+    () => trySplitByDotRoute(lines),
     () => trySplitByDashRoute(lines),
     () => trySplitByBlankLine(rawLines),
     () => trySplitByPhoneAnchor(lines),
@@ -67,7 +84,47 @@ export function splitIntoBlocks(text: string): IlanBlock[] {
     if (result && result.length >= 2) return result;
   }
 
-  return [{ text, anchor: text, strategy: 'single' }];
+  return [{ text: effectiveText, anchor: effectiveText, strategy: 'single' }];
+}
+
+function countArrowLines(lines: string[]): number {
+  let n = 0;
+  for (const l of lines) {
+    if (l.length > 0 && ARROW_RE.test(l)) n++;
+  }
+  return n;
+}
+
+/// Mesaj iki kez üst üste yapıştırılmışsa (ikinci yarı ilk yarının birebir
+/// kopyası veya "footer+baş" chain'i), ilk yarıyı döndür. Değilse null.
+function detectAndTrimDuplicate(text: string): string | null {
+  const trimmed = text.trim();
+  const len = trimmed.length;
+  if (len < 200) return null;
+
+  // "0535 219 8623-İSKENDERUNDAN-ERZURUM" veya "📞05161625126M.k.paşa➡..."
+  // gibi phone-anchor + yeni mesaj concat'i.
+  // Strateji 1: metnin tam ortasından başlayarak, hemen hemen ikinci yarı
+  // ilk yarının son kısmıyla benzerlik gösteriyor mu?
+  const mid = Math.floor(len / 2);
+  // Yakın bir "split noktası" ara: ilk yarıyı +/- 60 karakter kaydırarak.
+  for (let offset = -80; offset <= 80; offset += 1) {
+    const splitAt = mid + offset;
+    if (splitAt < 100 || splitAt > len - 100) continue;
+    const firstHalf = trimmed.slice(0, splitAt).trim();
+    const secondHalf = trimmed.slice(splitAt).trim();
+    // İkinci yarının BAŞI, ilk yarının herhangi bir satır başına eşleşiyor mu?
+    const firstLines = firstHalf.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const secondHead = secondHalf.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] ?? '';
+    if (secondHead.length < 10) continue;
+    const matchIdx = firstLines.findIndex((l) => l === secondHead);
+    if (matchIdx !== -1 && matchIdx < 5) {
+      // İkinci yarının başı ilk yarının ilk birkaç satırıyla eşleşiyor →
+      // duplicate concat. İlk yarıyı döndür.
+      return firstHalf;
+    }
+  }
+  return null;
 }
 
 // ─── Strateji 1: Ok (en net rota göstergesi) ─────────────────────────────
@@ -138,6 +195,17 @@ function trySplitBySeparator(
       anchor: sec[0].slice(0, 60),
       strategy: 'separator' as const,
     }));
+}
+
+// ─── Strateji 3.5: Nokta rotaları ("..." veya "…") ────────────────────────
+
+function trySplitByDotRoute(lines: string[]): IlanBlock[] | null {
+  const idx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0 && DOT_ROUTE_RE.test(lines[i])) idx.push(i);
+  }
+  if (idx.length < 2) return null;
+  return buildBlocksFromIndices(lines, idx, 'dot_route');
 }
 
 // ─── Strateji 4: Dash-route (A - B pattern) ───────────────────────────────
@@ -223,7 +291,7 @@ function trySplitByPhoneAnchor(lines: string[]): IlanBlock[] | null {
 function buildBlocksFromIndices(
   lines: string[],
   routeIdx: number[],
-  strategy: 'arrow' | 'dash_route',
+  strategy: 'arrow' | 'dash_route' | 'dot_route',
 ): IlanBlock[] {
   const nonEmpty = lines.map((_, i) => i).filter((i) => lines[i].length > 0);
   const first = routeIdx[0];

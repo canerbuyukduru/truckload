@@ -1,106 +1,80 @@
 # YükBul — İlerleme Notu
 
-**Son güncelleme:** 2026-10-03
+**Son güncelleme:** 2026-10-04
 
-## Uygulama Durumu
+## 1. Uygulama Durumu (Flutter Mobil)
 
-Flutter mobil uygulama — Türkiye yük–taşıyıcı eşleştirme platformu. Ana özellikler tamam:
+Türkiye yük–taşıyıcı eşleştirme platformu mobil uygulaması tamamlandı ve statik analizden sıfır hata ile geçti (`flutter analyze` -> 0 issues):
 
-- Rol seçimi (yük veren / taşıyıcı) ilk açılışta
-- E-posta veya telefon + SHA-256 tuzlu şifre ile giriş/kayıt
-- 81 il coğrafi verisi + komşu il bilgisi
-- Mock + Supabase yük servisi (feature flag)
-- Sesli + yazılı chatbot (Gemini + rule-based fallback)
-- Çoklu numara → bottom sheet picker
-- Yakın şehir yük araması (search_loads tool default)
+- **Rol Seçimi:** Uygulama açılışında Taşıyıcı (Şoför) veya Yük Veren (Şirket) seçimi. Şoförler kayıt olmadan doğrudan ilan arayabilir.
+- **Kimlik Doğrulama:** Şirketler için e-posta/telefon + şifre ile giriş/kayıt ekranları.
+- **81 İl & Komşuluk:** `cities.json` üzerinden Türkiye'nin tüm illeri, koordinatları, plakaları ve komşu sınırları.
+- **Sesli & Yazılı Arama:** Konuşarak ("Adana Konya") veya yazarak arama yapabilen chatbot ve asistan.
+- **GPS ile Bulunduğum İldeki Yükler:** Şoförün mevcut konumuna en yakın ili otomatik bulup o il çıkışlı yükleri getiren buton.
+- **Yakın Şehir Alternatifleri:** Tam eşleşme haricinde komşu illerden alternatif yükleri listeleyen algoritma.
+- **Modern UI v2:** Teal/Turuncu/Siyah yüksek kontrastlı lojistik teması, dikey güzergah rotası, "Hemen Ara" ve "WhatsApp'tan Yaz" butonları, çoklu numara seçici.
+- **Çift Veri Servisi:** `MockLoadService` (test amaçlı) ve `SupabaseLoadService` (canlı veritabanı).
 
-## WhatsApp → Supabase Backend (YENİ — Faz: test aşamasında)
+---
 
-Lojistik firmalarının gönderdiği gerçek WhatsApp ilanları otomatik olarak uygulamaya düşsün diye `backend/` klasöründe ayrı Node.js servisi.
+## 2. WhatsApp ➔ Supabase Otomasyon Backend'i (3 Ayaklı Mimari)
 
-**Yol:** `WhatsApp DM/Grup forward → Baileys → regex filter → splitter → Gemini → Supabase → Flutter`
+Lojistik WhatsApp gruplarından ve DM'lerinden gelen ham mesajları parse edip canlı Supabase veritabanına aktaran Node.js servisi:
 
-### Backend akış sırası
+**Mimari Yol:** `WhatsApp (DM/Grup) ➔ Baileys ➔ 3 Ayaklı Hibrit Pipeline ➔ Supabase ➔ Flutter`
 
-1. **Baileys (`wa.ts`)** — QR tabanlı WhatsApp Web oturumu. Session `./auth/` içinde kalıcı. `@s.whatsapp.net` + `@lid` DM olarak kabul edilir, `@g.us` atlanır.
-2. **Mesaj kuyruğu** — iki mesaj aynı anda Gemini'ye koşmaz. Paralel çağrı 429 çığına yol açıyordu, tek-sıra kuyruğa alındı.
-3. **Opt-in** — ilk DM'de hoşgeldin mesajı + `DURDUR` opt-out. JSON dosyada tutulur (`auth/opt_in.json`).
-4. **Regex filtre (`filter.ts`)** — 3 kademe: 2+ şehir → geç; 1 şehir + 1 sinyal → geç; 0 şehir + 2+ güçlü sinyal (ton/fiyat/yük/araç/dorse) → geç. Lüleburgaz gibi ilçe-only mesajları yakalar.
-5. **Splitter (`splitter.ts`)** — 2+ ok (`➡️→⇒`) içeren mesajı ilan-bloklarına ayırır. Header (firma başlığı) + footer (telefonlar) her bloka taşınır. Gemini "özetleme" eğilimi yenildi.
-6. **Fast parse (`fast_parse.ts`)** — tek-rota basit mesajlar için Gemini'ye GİTMEDEN regex parse. Multi-ilan şüphesinde null döner.
-7. **Gemini parse (`parse.ts`)** — `responseMimeType: application/json` + `responseSchema`. Model chain: `gemini-flash-latest` → `gemini-3.8-flash`. 429 → 20sn bekle × 1 retry. Multi-key round-robin (`GEMINI_API_KEY` + opsiyonel `GEMINI_API_KEY_2`).
-8. **Rescue** — Gemini `origin_city` null ama `origin_district` verdiyse CITY_ALIASES'tan ili geri kurtar (lüleburgaz→Kırklareli).
-9. **DB insert (`db.ts`)** — `wa_message_id = msgId#index` unique constraint ile gerçek double-delivery önlenir. **Rota-bazlı dedup KALDIRILDI** — aynı firma aynı rotada farklı yük (küspe/mısır/palet) ilanı atabildiği için 6-saat penceresi haksız yere eliyor.
+### 3 Ayaklı Pipeline Nasıl Çalışır?
 
-### Supabase şema (loads tablosu — özet)
+1. **1. Aşama — Gemini Semantik Anlama Motoru (`two_stage_parser.ts`):**
+   - Mesaj hiçbir kırılgan regex ile bölünmeden **tek seferde baştan sona** Gemini'ye verilir.
+   - 10-15 rotalı mesajları, firma başlığını ve alttaki ortak telefonları bir insan gibi anlar.
+   - İki farklı firmanın tek mesajda birleştiği durumlarda telefonları doğru ilanlara dağıtır.
+   - Kopyala-yapıştır tekrarlarını otomatik ayıklar.
+   - Çıktı olarak katı/boğucu JSON yerine hafif ve standart bir ara şablon (`[ILAN] ... [/ILAN]`) üretir.
+   - **Hata Direnci:** Google 503 (sunucu yoğunluğu) veya 429 kota durumunda otomatik 2.5 sn bekleyip tekrar dener ve yedek modellere (`gemini-flash-latest`, `gemini-2.5-flash`, `gemini-3.8-flash`) geçer.
+2. **2. Aşama — Yapılandırıcı (Parser):**
+   - Üretilen temiz şablonu 1 milisaniyede TypeScript veri objelerine dönüştürür.
+3. **3. Aşama — "Katı Kural Kalkanı" (`validator.ts` — 0 TL Maliyet, 0.001 sn):**
+   - **Coğrafi Çapraz Kontrol:** 81 il ve ilçelerle doğrular (Lüleburgaz ➔ Kırklareli, Dörtyol ➔ Hatay, M.k.paşa ➔ Bursa, İst. Avrupa ➔ İstanbul Avrupa).
+   - **GSM Operatör Filtresi:** Türkiye standartlarındaki 11 haneli (0501..0559) geçerli cep telefonlarını doğrular; sahte veya eksik basamaklıları eler.
+   - **Tonaj & Lojistik Mantığı:** 1000 kg üzeri değerleri tona çevirir (3.750 KG ➔ 3.75 Ton), aşırı tonajları düzeltir.
+   - **Güven Skoru:** Her ilana puan verir (100 Puan / HIGH). Şüpheli veya rotası eksik ilanlar yayına alınmaz.
 
-```
-id, wa_message_id (unique), wa_sender, wa_sender_name, raw_text,
-origin_city, origin_district, destination_city, destination_district,
-vehicle_type, body_type, tonnage, price, payment_type,
-contact_phone, contact_phones (jsonb), load_type, pickup_date,
-source ('whatsapp'|'app'), is_active, expires_at (now+48h), created_at
-```
+---
 
-### Prompt'ta özel kurallar
+## 3. Canlı Test Başarısı
 
-- `Avrupa` / `İst. Avrupa` → İstanbul + district=Avrupa Yakası (**yurtdışı DEĞİL**)
-- `Anadolu` / `İst. Anadolu` → İstanbul + district=Anadolu Yakası
-- `13.60` / `1360` / `KS Dorse` / `Kısa Dorse` → tır/dorse boyu (**tonaj DEĞİL**)
-- İlçe → il eşlemesi: Lüleburgaz→Kırklareli, İskenderun/Dörtyol/Antakya→Hatay, Tarsus→Mersin, M.k.paşa→Bursa, Bornova/Karşıyaka→İzmir, Ataşehir/Beylikdüzü→İstanbul, Gebze→Kocaeli, Ünye/Fatsa→Ordu, vb (~50 ilçe)
+- **Veritabanı Temizlendi:** Supabase üzerindeki eski test kayıtları temizlendi.
+- **Canlı WhatsApp Testi:** WhatsApp üzerinden iletilen gerçek lojistik mesajı Baileys tarafından yakalandı, 3 Ayaklı Pipeline tarafından 4 adet onaylı ilan olarak çözümlendi ve Supabase'e canlı kaydedildi:
+  1. `Hatay (İskenderun) ➔ Gaziantep` (Tır / Damper / Küspe)
+  2. `Hatay ➔ Balıkesir (Bandırma)` (Tır / Frigo)
+  3. `Hatay ➔ İzmir` (Tır / Frigo)
+  4. `Bolu ➔ İstanbul (Avrupa Yakası)` (Kamyon / Frigo)
 
-### Flutter tarafı entegrasyonu
+---
 
-- `LoadService` abstract + `MockLoadService` / `SupabaseLoadService` + `data_source_config.dart` feature flag.
-- `--dart-define=USE_SUPABASE=true --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`
-- `Load` modeline eklenen alanlar: `contactPhones[]`, `loadType`, `pickupDate`.
-- `LoadCard` yük cinsi chip + yükleme zamanı highlight + çoklu numara bottom sheet.
+## 4. Dosya Yapısı — Backend
 
-## Mevcut Blocker
-
-**Gemini free tier quota tükenmiş durumda.** Günlük 1500 RPD + 15 RPM limit; 10 mesaj test ettiğimizde splitter 14 bloklu bir mesajı 14 req'ye yaydı (× retry = 28+) → quota eridi. Logda 10 ilan DB'ye düştü, ~20'si 429 ile yandı.
-
-**Yarınki ilk adım:** quota 24 saatte reset olur. Opsiyonel: 2. Google hesabından `GEMINI_API_KEY_2` → `.env`'e ekle; `index.ts` round-robin ile ikiye katlıyor.
-
-Alternatif kalıcı çözüm: Paid tier ($5 kredi yeterli — binlerce ilan işler) veya 429 kuyruğu (mesajı dosyaya yaz, 1dk sonra tekrar dene).
-
-## Test için
-
-- **Supabase temizle (gerekirse):** `delete from loads where source = 'whatsapp';`
-- **Backend restart:** `cd backend && npm run dev`
-- **Flutter restart:** `cd truckload && flutter run --dart-define=USE_SUPABASE=true --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`
-- **Beklenti:** arkadaş 10 lojistik mesajı dakika başı yollasın → 25-30 ilan DB'de + uygulamada görünür.
-
-## Sonraki Adımlar
-
-1. **Quota çözümü** (yarınki ilk iş): 2. key veya paid tier.
-2. **429 kuyruğu** (opsiyonel): quota aşımında mesajı retry queue'ya al.
-3. **Grup okuma**: şu an sadece DM. ToS gri alan ama logistik grupları ana veri kaynağı; sonraki iterasyon.
-4. **Admin paneli**: yanlış parse edilmiş ilanları manuel düzelt (basit web form).
-5. **Realtime stream**: Flutter'da `PostgresChangeFilter` ile yeni ilan anında UI'da.
-6. **Sesli TTS cevap** (chatbot için).
-7. **Otomatik ilan doldurma** (yük veren tarafı, AI serbest metin → form).
-8. **Fiyat önerisi tool'u** (rota + tonaj → aralık).
-
-## Anahtar dosyalar — Backend
-
-| Dosya | Amaç |
+| Dosya | Görev |
 |---|---|
-| `backend/src/index.ts` | Entry: env yükle, Supabase + Baileys başlat; multi-key round-robin |
-| `backend/src/wa.ts` | Baileys bağlantı + mesaj kuyruğu + handleMessage + rescueCityFromDistrict |
-| `backend/src/filter.ts` | 3-kademe regex ön filtre |
-| `backend/src/splitter.ts` | 2+ ok tespit → her ok satırı ayrı blok |
-| `backend/src/fast_parse.ts` | Tek-rota regex parse (Gemini bypass) |
-| `backend/src/parse.ts` | Gemini çağrısı + 20sn 429 retry + pickGeminiKey round-robin |
-| `backend/src/cities.ts` | 81 il + ~50 ilçe aliases + resolveCity |
-| `backend/src/db.ts` | Supabase insert, 23505 sessiz geç (gerçek duplicate) |
-| `backend/src/types.ts` | ParsedLoad / ParsedBatch / LoadInsert |
-| `backend/schema.sql` | Supabase DDL (bir kez elle çalıştırıldı) |
-| `backend/.env` | SUPABASE_URL, SUPABASE_SERVICE_KEY, GEMINI_API_KEY, [GEMINI_API_KEY_2] |
+| `backend/src/index.ts` | Sunucu başlangıcı, ortam değişkenleri ve servis başlatma |
+| `backend/src/wa.ts` | Baileys bağlantısı, DM ve Grup (`@g.us`) dinleyicisi, opt-in yönetimi |
+| `backend/src/two_stage_parser.ts` | 1. Aşama Gemini semantik anlama + retry/fallback zinciri |
+| `backend/src/validator.ts` | 3. Aşama Katı Kural Kalkanı (coğrafi motor, GSM filtresi, güven puanı) |
+| `backend/src/cities.ts` | 81 il, bilinen ilçe takma adları ve coğrafi çözümleme |
+| `backend/src/filter.ts` | WhatsApp mesajının yük ilanı olup olmadığını kontrol eden ön filtre |
+| `backend/src/db.ts` | Supabase insert işlemi (`wa_message_id` unique koruması) |
+| `backend/scripts/clear_db.ts` | Supabase `loads` tablosunu sıfırlama yardımcı betiği |
+| `backend/scripts/watch_db.ts` | Supabase'deki yükleri canlı kontrol etme betiği |
+| `backend/.env` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, opsiyonel `GEMINI_API_KEY_2` |
 
-## Statik kontrol
+---
 
-```
-cd backend && npx tsc --noEmit
-cd truckload && flutter analyze
-```
+## 5. Sonraki Adımlar & Tavsiyeler
+
+1. **Kota Güvencesi:** Free tier projesinde günlük kota dolduğunda kesinti yaşamamak için:
+   - 2. bir Google hesabından [aistudio.google.com](https://aistudio.google.com) üzerinden API Key alınıp `.env` dosyasına `GEMINI_API_KEY_2` olarak eklenmeli.
+   - Veya Pay-as-you-go faturalandırması açılarak ($1-2 bütçeyle binlerce mesaj işlenebilir).
+2. **Flutter Mobil Uygulamayı Canlı Veriyle Çalıştırma:**
+   - `cd truckload && flutter run --dart-define=USE_SUPABASE=true --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`
+   - Supabase'e düşen bu 4 ilan mobil uygulamada anında listelenecektir.

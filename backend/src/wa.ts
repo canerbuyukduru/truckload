@@ -13,21 +13,14 @@ import qrcode from 'qrcode-terminal';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { looksLikeLoad } from './filter.js';
-import { tryFastParse } from './fast_parse.js';
 import {
-  parseWithGemini,
+  parseWithGeminiTemplate,
   pickGeminiKey,
-  enumerateLoadCount,
-  parseWithGeminiForceMulti,
-} from './parse.js';
-import { splitIntoBlocks } from './splitter.js';
+  type PipelineResult,
+} from './two_stage_parser.js';
 import { insertLoad } from './db.js';
-import { normalize, resolveCity } from './cities.js';
-import type { LoadInsert, ParsedLoad } from './types.js';
+import type { LoadInsert } from './types.js';
 import { appendFile } from 'node:fs/promises';
-
-// Enum fallback: tek-blok mesaj uzunluğu bu eşiği aşarsa Gemini'ye "kaç ilan?" sor.
-const ENUM_MIN_CHARS = 220;
 
 // Debug log — her mesaj için pipeline durumunu backend/logs/pipeline.jsonl'a yaz.
 async function debugLog(entry: Record<string, unknown>): Promise<void> {
@@ -41,12 +34,7 @@ async function debugLog(entry: Record<string, unknown>): Promise<void> {
   }
 }
 
-// Blok arası bekleme: free tier 15 RPM → 4s/req. 2 key varsa yarıya iner.
-const BLOCK_DELAY_MS_1KEY = 4100;
-const BLOCK_DELAY_MS_2KEY = 2100;
-
 // Mesaj kuyruğu: iki WhatsApp mesajı aynı anda Gemini'ye yüklenmesin.
-// Paralel işleme 429 patlamasına yol açıyordu.
 let _queue: Promise<void> = Promise.resolve();
 function enqueue(task: () => Promise<void>): Promise<void> {
   const next = _queue
@@ -54,28 +42,6 @@ function enqueue(task: () => Promise<void>): Promise<void> {
     .then(() => task().catch((e) => console.error('[QUEUE] task hatası:', e)));
   _queue = next;
   return next;
-}
-
-/// Gemini origin_city veremediyse district'ten ili geri kurtar (lüleburgaz→Kırklareli vb).
-function rescueCityFromDistrict(p: ParsedLoad): void {
-  if (!p.origin_city && p.origin_district) {
-    const r = resolveCity(normalize(p.origin_district));
-    if (r) {
-      p.origin_city = r;
-      console.log(`  [RESCUE] origin: "${p.origin_district}" → ${r}`);
-    }
-  }
-  if (!p.destination_city && p.destination_district) {
-    const r = resolveCity(normalize(p.destination_district));
-    if (r) {
-      p.destination_city = r;
-      console.log(`  [RESCUE] dest: "${p.destination_district}" → ${r}`);
-    }
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 
 const WELCOME =
@@ -197,74 +163,66 @@ async function handleMessage(
   optIn: OptInStore,
 ): Promise<void> {
   const jid = msg.key.remoteJid ?? '-';
-  if (msg.key.fromMe) {
-    console.log(`[WA/skip] fromMe (jid=${jid})`);
-    return;
-  }
   if (jid === '-') {
-    console.log('[WA/skip] jid yok');
-    return;
-  }
-  // Debug: WhatsApp'ın verdiği tüm JID/PN alternatiflerini gör.
-  const keyExtras = {
-    senderPn: (msg.key as any).senderPn,
-    participantPn: (msg.key as any).participantPn,
-    senderAlt: (msg.key as any).senderAlt,
-    participantAlt: (msg.key as any).participantAlt,
-    remoteJidAlt: (msg.key as any).remoteJidAlt,
-  };
-  const alts = Object.entries(keyExtras)
-    .filter(([, v]) => v)
-    .map(([k, v]) => `${k}=${v}`)
-    .join(' ');
-  if (alts) console.log(`[WA/debug] alt-id: ${alts}`);
-  // DM suffix'leri: '@s.whatsapp.net' (klasik) veya '@lid' (WhatsApp'ın yeni privacy identity formatı).
-  // Grup '@g.us', broadcast '@broadcast', newsletter '@newsletter' → atla.
-  const isDm = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
-  if (!isDm) {
-    console.log(`[WA/skip] DM değil (jid=${jid})`);
-    return;
-  }
-  const text = extractText(msg);
-  if (!text) {
-    console.log(`[WA/skip] metin yok (type=${Object.keys(msg.message ?? {}).join(',')})`);
     return;
   }
 
-  const senderName = msg.pushName ?? null;
+  const text = extractText(msg);
+  if (!text) {
+    return;
+  }
+
+  // Botun kendi otomatik cevaplarını atla (sonsuz döngü olmasın)
+  if (msg.key.fromMe) {
+    if (text === WELCOME || text === OPT_OUT_ACK || text === OPT_IN_ACK) {
+      return;
+    }
+    console.log(`[WA/self-test] Kendi numaranızdan test mesajı alındı`);
+  }
+
+  const isGroup = jid.endsWith('@g.us');
+  const isDm = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
+
+  // Sadece DM veya Grupları kabul et (newsletter / broadcast atla)
+  if (!isDm && !isGroup) {
+    console.log(`[WA/skip] Desteklenmeyen kanal (jid=${jid})`);
+    return;
+  }
+
+  const senderName = msg.pushName ?? (isGroup ? 'Grup Üyesi' : null);
   const msgId = msg.key.id!;
   const upper = text.trim().toUpperCase();
 
-  // Opt-out kontrolleri
-  if (upper === 'DURDUR' || upper === 'STOP') {
-    if (!optIn.opted_out.includes(jid)) {
-      optIn.opted_out.push(jid);
-      optIn.opted_in = optIn.opted_in.filter((j) => j !== jid);
-      await saveOptIn(opts.authDir, optIn);
+  // Sadece DM mesajlarında opt-in / opt-out ve hoşgeldin mesajı yönet (gruplara spam yapma)
+  if (isDm && !msg.key.fromMe) {
+    if (upper === 'DURDUR' || upper === 'STOP') {
+      if (!optIn.opted_out.includes(jid)) {
+        optIn.opted_out.push(jid);
+        optIn.opted_in = optIn.opted_in.filter((j) => j !== jid);
+        await saveOptIn(opts.authDir, optIn);
+      }
+      await sock.sendMessage(jid, { text: OPT_OUT_ACK });
+      console.log(`[WA] opt-out: ${jid}`);
+      return;
     }
-    await sock.sendMessage(jid, { text: OPT_OUT_ACK });
-    console.log(`[WA] opt-out: ${jid}`);
-    return;
-  }
 
-  if (optIn.opted_out.includes(jid)) {
-    if (upper === 'BAŞLA' || upper === 'BASLA' || upper === 'START') {
-      optIn.opted_out = optIn.opted_out.filter((j) => j !== jid);
+    if (optIn.opted_out.includes(jid)) {
+      if (upper === 'BAŞLA' || upper === 'BASLA' || upper === 'START') {
+        optIn.opted_out = optIn.opted_out.filter((j) => j !== jid);
+        optIn.opted_in.push(jid);
+        await saveOptIn(opts.authDir, optIn);
+        await sock.sendMessage(jid, { text: OPT_IN_ACK });
+        console.log(`[WA] opt-in geri döndü: ${jid}`);
+      }
+      return;
+    }
+
+    if (!optIn.opted_in.includes(jid)) {
       optIn.opted_in.push(jid);
       await saveOptIn(opts.authDir, optIn);
-      await sock.sendMessage(jid, { text: OPT_IN_ACK });
-      console.log(`[WA] opt-in geri döndü: ${jid}`);
+      await sock.sendMessage(jid, { text: WELCOME });
+      console.log(`[WA] yeni opt-in: ${jid}`);
     }
-    // opt-out iken yük parse etme
-    return;
-  }
-
-  // İlk mesaj → opt-in hoşgeldin (mesajın kendisini de işle)
-  if (!optIn.opted_in.includes(jid)) {
-    optIn.opted_in.push(jid);
-    await saveOptIn(opts.authDir, optIn);
-    await sock.sendMessage(jid, { text: WELCOME });
-    console.log(`[WA] yeni opt-in: ${jid}`);
   }
 
   console.log(`[WA] msg from ${jid} (${senderName ?? 'anon'}): ${text.slice(0, 80)}`);
@@ -276,105 +234,38 @@ async function handleMessage(
   }
   console.log('[FILTER] geçti → parse');
 
-  // ─── Semantik anlama pipeline'ı ───────────────────────────────────────
-  const blocks = splitIntoBlocks(text);
-  const strategyUsed = blocks[0]?.strategy ?? 'single';
-  console.log(`[SPLIT] ${blocks.length} blok (strateji=${strategyUsed})`);
+  // ─── 3 Ayaklı Anlama & Doğrulama Pipeline'ı (Tek Çağrı + Kural Kalkanı) ────
+  const key = pickGeminiKey(opts.geminiKeys);
+  let pipelineResult: PipelineResult;
+  try {
+    pipelineResult = await parseWithGeminiTemplate(text, key);
+  } catch (err: any) {
+    console.error(`[PIPELINE] Parse hatası: ${err.message}`);
+    await debugLog({
+      jid,
+      msgId,
+      textLen: text.length,
+      error: err.message,
+      verdict: 'pipeline_error',
+    });
+    return;
+  }
 
-  let loads: ParsedLoad[] = [];
+  const { loads, validations } = pipelineResult;
+  console.log(
+    `[PIPELINE] ${loads.length} onaylı ilan çıkarıldı (toplam aday: ${validations.length})`,
+  );
 
-  if (blocks.length === 1) {
-    // Tek bloklu mesaj: fast parse dene (basit tek-rota)
-    const fast = tryFastParse(text);
-    if (fast) {
-      console.log('[FAST] tek rota regex ile parse edildi');
-      loads = [fast];
-    } else {
-      console.log('[FAST] belirsiz → Gemini parse');
-      try {
-        const batch = await parseWithGemini(text, pickGeminiKey(opts.geminiKeys));
-        if (!batch.is_load || batch.loads.length === 0) {
-          console.log('[GEMINI] yük değil, atlandı');
-          await debugLog({
-            jid, msgId, strategy: strategyUsed, blocks: 1,
-            fastParsed: false, firstPass: 0, enumFallback: false,
-            final: 0, verdict: 'not_load',
-          });
-          return;
-        }
-        loads = batch.loads;
-        console.log(`[GEMINI] ${loads.length} ilan çıkarıldı`);
-
-        // Enumeration fallback: Gemini 1 ilan dedi ama metin uzun → kontrol et.
-        // Çoklu-ilan özetleme ihtimali varsa Gemini'ye "kaç ilan?" sor, N > 1 ise
-        // FORCE_MULTI hint ile tekrar extract et.
-        if (loads.length === 1 && text.length >= ENUM_MIN_CHARS) {
-          console.log(`[ENUM] metin uzun (${text.length}), ikinci kontrol…`);
-          try {
-            const enumCount = await enumerateLoadCount(
-              text,
-              pickGeminiKey(opts.geminiKeys),
-            );
-            console.log(`[ENUM] Gemini "${enumCount} ilan var" dedi`);
-            if (enumCount >= 2) {
-              const forced = await parseWithGeminiForceMulti(
-                text,
-                pickGeminiKey(opts.geminiKeys),
-                enumCount,
-              );
-              if (forced.is_load && forced.loads.length >= 2) {
-                console.log(
-                  `[FORCE_MULTI] 1 → ${forced.loads.length} ilan`,
-                );
-                loads = forced.loads;
-              } else {
-                console.log('[FORCE_MULTI] faydasız, tek ilan kalıyor');
-              }
-            }
-          } catch (e) {
-            console.log(`[ENUM] fallback hatası: ${(e as Error).message}`);
-          }
-        }
-      } catch (e) {
-        console.error(`[GEMINI] parse hatası: ${(e as Error).message}`);
-        await debugLog({
-          jid, msgId, strategy: strategyUsed, blocks: 1,
-          error: (e as Error).message, verdict: 'gemini_error',
-        });
-        return;
-      }
-    }
-  } else {
-    // Çok bloklu mesaj: her bloku ayrı Gemini çağrısı. Blok arası rate-limit yastığı.
-    const blockDelay =
-      opts.geminiKeys.length >= 2 ? BLOCK_DELAY_MS_2KEY : BLOCK_DELAY_MS_1KEY;
-    for (let bi = 0; bi < blocks.length; bi++) {
-      const b = blocks[bi];
-      console.log(
-        `[BLOCK ${bi + 1}/${blocks.length}] (${b.strategy}) "${b.anchor.slice(0, 60)}"`,
-      );
-      try {
-        const batch = await parseWithGemini(b.text, pickGeminiKey(opts.geminiKeys));
-        if (!batch.is_load || batch.loads.length === 0) {
-          console.log(`  [GEMINI b${bi}] yük değil, atlandı`);
-        } else {
-          loads.push(...batch.loads);
-          console.log(`  [GEMINI b${bi}] ${batch.loads.length} ilan`);
-        }
-      } catch (e) {
-        console.error(`  [GEMINI b${bi}] hata: ${(e as Error).message}`);
-      }
-      if (bi < blocks.length - 1) await sleep(blockDelay);
-    }
-    console.log(`[GEMINI] toplam ${loads.length} ilan (${blocks.length} blok)`);
-    if (loads.length === 0) {
-      console.log('[GEMINI] hiçbir blokta ilan çıkmadı');
-      await debugLog({
-        jid, msgId, strategy: strategyUsed, blocks: blocks.length,
-        final: 0, verdict: 'empty_blocks',
-      });
-      return;
-    }
+  if (loads.length === 0) {
+    console.log('[PIPELINE] geçerli ilan bulunamadı');
+    await debugLog({
+      jid,
+      msgId,
+      textLen: text.length,
+      final: 0,
+      verdict: 'not_load',
+    });
+    return;
   }
 
   // Alternatif numara (@lid durumunda) WhatsApp meta'sından.
@@ -387,9 +278,6 @@ async function handleMessage(
   let skipCount = 0;
   for (let i = 0; i < loads.length; i++) {
     const p = loads[i];
-
-    // Gemini ili atladıysa district'ten kurtarmayı dene.
-    rescueCityFromDistrict(p);
 
     if (!p.origin_city || !p.destination_city) {
       console.log(
@@ -452,8 +340,8 @@ async function handleMessage(
   await debugLog({
     jid,
     msgId,
-    strategy: strategyUsed,
-    blocks: blocks.length,
+    strategy: '3-pillar-pipeline',
+    candidates: validations.length,
     textLen: text.length,
     parsed: loads.length,
     inserted: okCount,

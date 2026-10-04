@@ -1,0 +1,271 @@
+// backend/src/two_stage_parser.ts
+// İki Aşamalı Anlama Mimarisi (Two-Stage Pipeline)
+// 1. Aşama: Gemini mesajın TAMAMINI okur ve standart [ILAN] ... [/ILAN] formatında yazar.
+// 2. Aşama: TypeScript kodu bu temiz metni %100 deterministik olarak ParsedLoad dizisine çevirir.
+
+import type { ParsedLoad } from './types.js';
+import { normalize, resolveCity } from './cities.js';
+import { validateAndEnrichLoad, type ValidationResult } from './validator.js';
+
+const BASE_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+let _keyIndex = 0;
+export function pickGeminiKey(keys: string[]): string {
+  if (keys.length === 1) return keys[0];
+  const k = keys[_keyIndex % keys.length];
+  _keyIndex++;
+  return k;
+}
+
+export const SYSTEM_PROMPT = `Sen Türkiye lojistik ve yük taşımacılığı uzmanısın.
+Sana WhatsApp lojistik gruplarından ve firmalardan gelen ham, dağınık mesajlar verilecek.
+
+GÖREVİN:
+Mesajı baştan sona dikkatlice oku ve anla. İçindeki TÜM yük ilanlarını tek tek ayıkla.
+Her bir ilan için aşağıdaki STANDART ŞABLONU eksiksiz doldur.
+Eğer mesajda yük ilanı YOKSA hiçbir şey yazma (boş bırak).
+
+STANDART İLAN ŞABLONU:
+[ILAN]
+CIKIS_IL: [Türkiye'nin 81 ilinden biri]
+CIKIS_ILCE: [Varsa ilçe adı, yoksa -]
+VARIS_IL: [Türkiye'nin 81 ilinden biri]
+VARIS_ILCE: [Varsa ilçe adı veya yaka, yoksa -]
+ARAC: [tir | kamyon | kamyonet | cekici | diger | -]
+KASA: [kapali | acik | damper | frigo | tenteli | lowbed | sal | diger | -]
+TONAJ: [Sayı olarak ton cinsinden, örn: 24 veya 3.75, yoksa -]
+YUK: [Yük cinsi örn: palet, küspe, mısır, koli, yoksa -]
+FIYAT: [Metin olarak örn: 18.000 TL, yoksa -]
+ODEME: [pesin | vadeli | belirtilmemis]
+TARIH: [Yükleme zamanı örn: Yarın, Hemen, yoksa -]
+TELEFONLAR: [05XXXXXXXXX formatında virgülle ayrılmış telefonlar]
+[/ILAN]
+
+KRİTİK LOJİSTİK KURALLARI:
+1. ÇOKLU İLANLAR & TÜM ROTALAR:
+   - Mesajda 5, 10, 15 rota olabilir ("➡️", "->", "...", "-", "/" veya alt alta satırlar ile).
+   - HER BİR ROTA İÇİN AYRI BİR [ILAN] ... [/ILAN] BLOKU OLUŞTUR. ASLA ÖZETLEME YAPMA.
+2. ORTAK TELEFONLAR & BAĞLAM:
+   - Mesajın en başında veya en altında yazan iletişim telefonları, mesajdaki TÜM ilanlara aittir.
+   - Her [ILAN] bloğunun TELEFONLAR alanına bu numaraları ekle.
+3. KOPYALA-YAPIŞTIR TEKRARLARI (DUPLICATE):
+   - Eğer mesajda aynı liste iki kez yapıştırılmışsa (WhatsApp forward hatası), sadece 1 kez listele.
+4. İL VE İLÇE EŞLEŞTİRMELERİ (ÇOK ÖNEMLİ):
+   - "Avrupa" / "İst. Avrupa" → CIKIS_IL veya VARIS_IL: İstanbul, İLCE: Avrupa Yakası
+   - "Anadolu" / "İst. Anadolu" → CIKIS_IL veya VARIS_IL: İstanbul, İLCE: Anadolu Yakası
+   - İlçe adlarını doğru illere bağla:
+     * Dörtyol, İskenderun, Antakya → Hatay
+     * Tarsus → Mersin
+     * Ceyhan → Adana
+     * Lüleburgaz → Kırklareli
+     * Çorlu, Marmara Ereğlisi → Tekirdağ
+     * Gebze, Dilovası, İzmit → Kocaeli
+     * M.k.paşa, Karacabey, Gemlik, İnegöl → Bursa
+     * Hendek, Adapazarı, Kaynarca → Sakarya
+     * Salihli, Turgutlu, Akhisar → Manisa
+     * Çerkeş → Çankırı
+     * Solhan → Bingöl
+     * Bornova, Aliağa, Çiğli → İzmir
+     * Ünye, Fatsa → Ordu
+   - Şehir kısaltmaları: Antep→Gaziantep, Urfa→Şanlıurfa, Maraş→Kahramanmaraş, Afyon→Afyonkarahisar.
+5. ARAÇ, KASA VE TONAJ BİLGİSİ:
+   - "13.60", "KS", "Kısa Dorse" ifadeleri TONAJ DEĞİLDİR; dorse/araç boyudur → ARAC: tir, KASA: kapali/tenteli.
+   - "10 teker" → ARAC: kamyon.
+   - Kilogram verilmişse tona çevir: "3.750 KG" → TONAJ: 3.75, "200 KG" → TONAJ: 0.2.
+6. TELEFON NUMARASI FORMATI:
+   - Tüm telefon numaralarını 11 haneli "05XXXXXXXXX" formatına getir (örn: 05326326958).`;
+
+// ─── 2. Aşama: Standart Ara Metni JSON / ParsedLoad'a Çevirici ───────────────
+
+export function parseTemplateText(rawTemplateText: string): ParsedLoad[] {
+  const loads: ParsedLoad[] = [];
+  const ilanBlockRegex = /\[ILAN\]([\s\S]*?)\[\/ILAN\]/gi;
+
+  let match: RegExpExecArray | null;
+  while ((match = ilanBlockRegex.exec(rawTemplateText)) !== null) {
+    const blockContent = match[1];
+    const parsed = parseSingleBlock(blockContent);
+    if (parsed) {
+      loads.push(parsed);
+    }
+  }
+
+  return loads;
+}
+
+function parseSingleBlock(block: string): ParsedLoad | null {
+  const lines = block.split(/\r?\n/);
+  const data: Record<string, string> = {};
+
+  for (const line of lines) {
+    const colonIdx = line.indexOf(':');
+    if (colonIdx === -1) continue;
+    const key = line.slice(0, colonIdx).trim().toUpperCase();
+    const value = line.slice(colonIdx + 1).trim();
+    if (value && value !== '-') {
+      data[key] = value;
+    }
+  }
+
+  // Zorunlu alanlar: CIKIS_IL veya VARIS_IL olmalı
+  const rawOriginCity = data['CIKIS_IL'];
+  const rawOriginDistrict = data['CIKIS_ILCE'];
+  const rawDestCity = data['VARIS_IL'];
+  const rawDestDistrict = data['VARIS_ILCE'];
+
+  if (!rawOriginCity && !rawDestCity) {
+    return null; // Rota yoksa geç
+  }
+
+  // Şehirleri doğrula
+  const originCity = rawOriginCity ? resolveCity(normalize(rawOriginCity)) ?? rawOriginCity : null;
+  const destCity = rawDestCity ? resolveCity(normalize(rawDestCity)) ?? rawDestCity : null;
+
+  // Tonaj
+  let tonnage: number | null = null;
+  if (data['TONAJ']) {
+    const cleaned = data['TONAJ'].replace(',', '.').replace(/[^0-9.]/g, '');
+    const num = parseFloat(cleaned);
+    if (!isNaN(num) && num > 0 && num <= 100) {
+      tonnage = num;
+    }
+  }
+
+  // Araç tipi
+  const validVehicles = ['tir', 'kamyon', 'kamyonet', 'cekici', 'diger'];
+  const rawVehicle = data['ARAC']?.toLowerCase();
+  const vehicleType = validVehicles.includes(rawVehicle ?? '') ? (rawVehicle as ParsedLoad['vehicle_type']) : null;
+
+  // Kasa tipi
+  const validBodies = ['kapali', 'acik', 'damper', 'frigo', 'tenteli', 'lowbed', 'sal', 'diger'];
+  const rawBody = data['KASA']?.toLowerCase();
+  const bodyType = validBodies.includes(rawBody ?? '') ? (rawBody as ParsedLoad['body_type']) : null;
+
+  // Ödeme tipi
+  const validPayments = ['pesin', 'vadeli', 'belirtilmemis'];
+  const rawPayment = data['ODEME']?.toLowerCase();
+  const paymentType = validPayments.includes(rawPayment ?? '') ? (rawPayment as ParsedLoad['payment_type']) : 'belirtilmemis';
+
+  // Telefonlar
+  const phones: string[] = [];
+  if (data['TELEFONLAR']) {
+    const phoneCandidates = data['TELEFONLAR'].split(/[,;\s/]+/);
+    for (const cand of phoneCandidates) {
+      const digits = cand.replace(/\D/g, '');
+      let normalizedPhone: string | null = null;
+      if (digits.length === 11 && digits.startsWith('05')) {
+        normalizedPhone = digits;
+      } else if (digits.length === 10 && digits.startsWith('5')) {
+        normalizedPhone = `0${digits}`;
+      } else if (digits.length === 12 && digits.startsWith('905')) {
+        normalizedPhone = `0${digits.slice(2)}`;
+      }
+      if (normalizedPhone && !phones.includes(normalizedPhone)) {
+        phones.push(normalizedPhone);
+      }
+    }
+  }
+
+  return {
+    origin_city: originCity,
+    origin_district: rawOriginDistrict ?? null,
+    destination_city: destCity,
+    destination_district: rawDestDistrict ?? null,
+    vehicle_type: vehicleType,
+    body_type: bodyType,
+    tonnage: tonnage,
+    price: data['FIYAT'] ?? null,
+    payment_type: paymentType ?? 'belirtilmemis',
+    load_type: data['YUK'] ?? null,
+    pickup_date: data['TARIH'] ?? null,
+    contact_phones: phones,
+  };
+}
+
+const SLEEP = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface PipelineResult {
+  rawTemplate: string;
+  loads: ParsedLoad[];
+  validations: ValidationResult[];
+}
+
+// ─── 1. Aşama: Gemini Çağrısı (Tek Seferde Tüm Mesaj + Otomatik Yeniden Deneme) ────
+
+export async function parseWithGeminiTemplate(
+  text: string,
+  apiKey: string,
+): Promise<PipelineResult> {
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      maxOutputTokens: 2048,
+      temperature: 0.1, // Düşük sıcaklık — tutarlı ve kesin şablon üretimi
+    },
+  };
+
+  const models = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.8-flash'];
+  let lastError = '';
+
+  for (const model of models) {
+    const url = `${BASE_ENDPOINT}/${model}:generateContent?key=${apiKey}`;
+
+    // Her model için 503 veya 429 durumunda 2 deneme hakkı
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+
+        if (res.status === 503 || res.status === 429) {
+          const errText = await res.text();
+          lastError = `${model} HTTP ${res.status}: ${errText}`;
+          console.warn(`[GEMINI] ${model} HTTP ${res.status} (deneme ${attempt + 1}/2). 2.5sn sonra tekrar deneniyor...`);
+          await SLEEP(2500);
+          continue;
+        }
+
+        if (!res.ok) {
+          const errText = await res.text();
+          lastError = `${model} HTTP ${res.status}: ${errText}`;
+          break; // Diğer modele geç
+        }
+
+        const json = (await res.json()) as any;
+        const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+
+        // 2. Aşama: Şablonu ParsedLoad objelerine çevir
+        const rawLoads = parseTemplateText(rawText);
+
+        // 3. Aşama: Katı Kural Kalkanı (Validator & Enricher) ile denetle ve zenginleştir
+        const validations: ValidationResult[] = [];
+        const validatedLoads: ParsedLoad[] = [];
+
+        for (const rawLoad of rawLoads) {
+          const v = validateAndEnrichLoad(rawLoad);
+          validations.push(v);
+          if (v.isValid) {
+            validatedLoads.push(v.enrichedLoad);
+          } else {
+            console.warn(`[VALIDATOR] Güven skoru düşük ilan elendi: ${v.issues.join(' | ')}`);
+          }
+        }
+
+        return {
+          rawTemplate: rawText,
+          loads: validatedLoads,
+          validations,
+        };
+      } catch (e: any) {
+        lastError = `${model} network hatası: ${e.message}`;
+        await SLEEP(1500);
+      }
+    }
+  }
+
+  throw new Error(`Gemini çağrısı başarısız oldu: ${lastError}`);
+}
+
