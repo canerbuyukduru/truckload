@@ -1,0 +1,103 @@
+# ─── Sırlar — ASLA commit edilmemeli ──────────────────────────────────────
+# .env dosyaları Supabase service_role + Gemini API key içerir.
+.env
+.env.local
+.env.*.local
+*.env
+
+# Baileys WhatsApp oturumu — creds.json sızarsa birisi WhatsApp hesabına
+# 3. cihaz olarak bağlanır. Her developer kendi QR'ını tarar.
+backend/auth/
+backend/**/auth/
+
+# Android imza anahtarları
+truckload/android/key.properties
+truckload/android/app/key.jks
+truckload/android/app/upload-keystore.jks
+truckload/android/app/*.keystore
+
+# ─── Node.js / Backend ────────────────────────────────────────────────────
+node_modules/
+backend/node_modules/
+backend/dist/
+backend/build/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ─── Flutter / Dart ───────────────────────────────────────────────────────
+truckload/.dart_tool/
+truckload/.flutter-plugins
+truckload/.flutter-plugins-dependencies
+truckload/.packages
+truckload/.pub-cache/
+truckload/.pub/
+truckload/build/
+truckload/pubspec.lock.bak
+
+# Flutter generated
+truckload/lib/generated_plugin_registrant.dart
+
+# ─── Android ──────────────────────────────────────────────────────────────
+truckload/android/.gradle/
+truckload/android/captures/
+truckload/android/gradlew
+truckload/android/gradlew.bat
+truckload/android/local.properties
+truckload/android/app/.gradle/
+truckload/android/app/build/
+
+# ─── iOS ──────────────────────────────────────────────────────────────────
+truckload/ios/Pods/
+truckload/ios/.symlinks/
+truckload/ios/Flutter/App.framework/
+truckload/ios/Flutter/Flutter.framework/
+truckload/ios/Flutter/Flutter.podspec
+truckload/ios/Flutter/Generated.xcconfig
+truckload/ios/Flutter/app.flx
+truckload/ios/Flutter/app.zip
+truckload/ios/Flutter/flutter_assets/
+truckload/ios/Flutter/flutter_export_environment.sh
+truckload/ios/ServiceDefinitions.json
+truckload/ios/Runner/GeneratedPluginRegistrant.*
+truckload/ios/Runner.xcworkspace/xcuserdata/
+truckload/ios/Runner.xcodeproj/xcuserdata/
+truckload/ios/Runner.xcodeproj/project.xcworkspace/xcuserdata/
+
+# ─── Windows / Linux / macOS Flutter desktop ──────────────────────────────
+truckload/windows/flutter/ephemeral/
+truckload/linux/flutter/ephemeral/
+truckload/macos/Flutter/ephemeral/
+
+# ─── Graphify çıktıları — büyük + yeniden üretilebilir ────────────────────
+graphify-out/
+.graphify_python
+.graphify_root
+
+# ─── IDE / editor ─────────────────────────────────────────────────────────
+.vscode/
+!.vscode/settings.json.example
+.idea/
+*.iml
+*.ipr
+*.iws
+.history/
+.ionide/
+
+# ─── OS artifact ──────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp
+*.swo
+
+# ─── Loglar ───────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ─── Test / Coverage ──────────────────────────────────────────────────────
+coverage/
+*.lcov
+truckload/coverage/

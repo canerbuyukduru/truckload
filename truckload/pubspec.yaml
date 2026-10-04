@@ -1,0 +1,58 @@
+name: truckload
+description: "Tır ve kamyoncular için sesli asistanlı yük bulma uygulaması."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.4
+
+# Dependencies specify other packages that your package needs in order to work.
+# To automatically upgrade your package dependencies to the latest versions
+# consider running `flutter pub upgrade --major-versions`. Alternatively,
+# dependencies can be manually updated by changing the version numbers below to
+# the latest version available on pub.dev. To see which dependencies have newer
+# versions available, run `flutter pub outdated`.
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Sesli Arama
+  speech_to_text: ^7.0.0
+
+  # Şifre hash'leme (SHA-256)
+  crypto: ^3.0.6
+
+  # Anthropic API HTTP çağrıları
+  http: ^1.2.2
+
+  # GPS Konum (Bulunduğum İldeki Yükler)
+  geolocator: ^13.0.2
+
+  # Telefon & WhatsApp Açma
+  url_launcher: ^6.3.1
+
+  # Tarih Formatlama
+  intl: ^0.20.2
+
+  # İzin Yönetimi
+  permission_handler: ^11.4.0
+
+  # Yerel Depolama (ayarlar)
+  shared_preferences: ^2.5.3
+
+  # Supabase: WhatsApp'tan gelen canlı yük verisi
+  supabase_flutter: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/data/

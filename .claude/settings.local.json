@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(flutter pub *)",
+      "Bash(flutter analyze *)",
+      "Bash(flutter devices *)",
+      "Bash(flutter emulators *)",
+      "Bash(flutter run *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\user\\\\Desktop\\\\TruckLoad\\\\truckload\" -Force)",
+      "Bash(Select-Object Name)",
+      "Skill(claude-api)",
+      "Skill(claude-api:*)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(flutter build *)",
+      "Bash(adb devices *)",
+      "Bash(flutter install *)",
+      "Bash(dart run *)",
+      "Bash(ls /c/Users/user/AppData/Local/Temp/claude/c--Users-user-Desktop-TruckLoad/8bb771f7-b464-4cf0-829d-f395da39aec5/tasks/ 2>/dev/null | head -20)",
+      "Read(//c/Users/user/AppData/Local/Temp/claude/c--Users-user-Desktop-TruckLoad/8bb771f7-b464-4cf0-829d-f395da39aec5/tasks//**)",
+      "Bash(ls /c/Users/user/.claude/projects/c--Users-user-Desktop-TruckLoad/memory/)",
+      "Read(//c/Users/user/.claude/projects/c--Users-user-Desktop-TruckLoad/memory//**)"
+    ]
+  }
+}
