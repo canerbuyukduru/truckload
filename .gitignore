@@ -102,6 +102,7 @@ desktop.ini
 # ─── Loglar ───────────────────────────────────────────────────────────────
 *.log
 logs/
+backend/logs/
 
 # ─── Python cache (ui-ux-pro-max skill script'leri) ───────────────────────
 __pycache__/

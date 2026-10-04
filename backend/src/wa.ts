@@ -14,11 +14,32 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { looksLikeLoad } from './filter.js';
 import { tryFastParse } from './fast_parse.js';
-import { parseWithGemini, pickGeminiKey } from './parse.js';
+import {
+  parseWithGemini,
+  pickGeminiKey,
+  enumerateLoadCount,
+  parseWithGeminiForceMulti,
+} from './parse.js';
 import { splitIntoBlocks } from './splitter.js';
 import { insertLoad } from './db.js';
 import { normalize, resolveCity } from './cities.js';
 import type { LoadInsert, ParsedLoad } from './types.js';
+import { appendFile } from 'node:fs/promises';
+
+// Enum fallback: tek-blok mesaj uzunluğu bu eşiği aşarsa Gemini'ye "kaç ilan?" sor.
+const ENUM_MIN_CHARS = 220;
+
+// Debug log — her mesaj için pipeline durumunu backend/logs/pipeline.jsonl'a yaz.
+async function debugLog(entry: Record<string, unknown>): Promise<void> {
+  try {
+    const dir = path.resolve('./logs');
+    await mkdir(dir, { recursive: true });
+    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n';
+    await appendFile(path.join(dir, 'pipeline.jsonl'), line, 'utf8');
+  } catch {
+    // debug log başarısız olmasın asıl akış
+  }
+}
 
 // Blok arası bekleme: free tier 15 RPM → 4s/req. 2 key varsa yarıya iner.
 const BLOCK_DELAY_MS_1KEY = 4100;
@@ -256,11 +277,9 @@ async function handleMessage(
   console.log('[FILTER] geçti → parse');
 
   // ─── Semantik anlama pipeline'ı ───────────────────────────────────────
-  // 1) Mesajı ilan-bloklarına ayır (çok-rota'lı mesajlar için).
-  // 2) Tek blok → fast parse dene, olmazsa tüm metin tek Gemini çağrısı.
-  // 3) Çok blok → her bloku ayrı Gemini çağrısı (model özetleme yapmasın).
   const blocks = splitIntoBlocks(text);
-  console.log(`[SPLIT] ${blocks.length} ilan bloğu tespit edildi`);
+  const strategyUsed = blocks[0]?.strategy ?? 'single';
+  console.log(`[SPLIT] ${blocks.length} blok (strateji=${strategyUsed})`);
 
   let loads: ParsedLoad[] = [];
 
@@ -276,12 +295,52 @@ async function handleMessage(
         const batch = await parseWithGemini(text, pickGeminiKey(opts.geminiKeys));
         if (!batch.is_load || batch.loads.length === 0) {
           console.log('[GEMINI] yük değil, atlandı');
+          await debugLog({
+            jid, msgId, strategy: strategyUsed, blocks: 1,
+            fastParsed: false, firstPass: 0, enumFallback: false,
+            final: 0, verdict: 'not_load',
+          });
           return;
         }
         loads = batch.loads;
         console.log(`[GEMINI] ${loads.length} ilan çıkarıldı`);
+
+        // Enumeration fallback: Gemini 1 ilan dedi ama metin uzun → kontrol et.
+        // Çoklu-ilan özetleme ihtimali varsa Gemini'ye "kaç ilan?" sor, N > 1 ise
+        // FORCE_MULTI hint ile tekrar extract et.
+        if (loads.length === 1 && text.length >= ENUM_MIN_CHARS) {
+          console.log(`[ENUM] metin uzun (${text.length}), ikinci kontrol…`);
+          try {
+            const enumCount = await enumerateLoadCount(
+              text,
+              pickGeminiKey(opts.geminiKeys),
+            );
+            console.log(`[ENUM] Gemini "${enumCount} ilan var" dedi`);
+            if (enumCount >= 2) {
+              const forced = await parseWithGeminiForceMulti(
+                text,
+                pickGeminiKey(opts.geminiKeys),
+                enumCount,
+              );
+              if (forced.is_load && forced.loads.length >= 2) {
+                console.log(
+                  `[FORCE_MULTI] 1 → ${forced.loads.length} ilan`,
+                );
+                loads = forced.loads;
+              } else {
+                console.log('[FORCE_MULTI] faydasız, tek ilan kalıyor');
+              }
+            }
+          } catch (e) {
+            console.log(`[ENUM] fallback hatası: ${(e as Error).message}`);
+          }
+        }
       } catch (e) {
         console.error(`[GEMINI] parse hatası: ${(e as Error).message}`);
+        await debugLog({
+          jid, msgId, strategy: strategyUsed, blocks: 1,
+          error: (e as Error).message, verdict: 'gemini_error',
+        });
         return;
       }
     }
@@ -291,7 +350,9 @@ async function handleMessage(
       opts.geminiKeys.length >= 2 ? BLOCK_DELAY_MS_2KEY : BLOCK_DELAY_MS_1KEY;
     for (let bi = 0; bi < blocks.length; bi++) {
       const b = blocks[bi];
-      console.log(`[BLOCK ${bi + 1}/${blocks.length}] "${b.anchor.slice(0, 60)}"`);
+      console.log(
+        `[BLOCK ${bi + 1}/${blocks.length}] (${b.strategy}) "${b.anchor.slice(0, 60)}"`,
+      );
       try {
         const batch = await parseWithGemini(b.text, pickGeminiKey(opts.geminiKeys));
         if (!batch.is_load || batch.loads.length === 0) {
@@ -303,12 +364,15 @@ async function handleMessage(
       } catch (e) {
         console.error(`  [GEMINI b${bi}] hata: ${(e as Error).message}`);
       }
-      // 15 RPM = 4s/req, blok başı tam yastık.
       if (bi < blocks.length - 1) await sleep(blockDelay);
     }
     console.log(`[GEMINI] toplam ${loads.length} ilan (${blocks.length} blok)`);
     if (loads.length === 0) {
       console.log('[GEMINI] hiçbir blokta ilan çıkmadı');
+      await debugLog({
+        jid, msgId, strategy: strategyUsed, blocks: blocks.length,
+        final: 0, verdict: 'empty_blocks',
+      });
       return;
     }
   }
@@ -383,6 +447,20 @@ async function handleMessage(
     }
   }
   console.log(`[DB] özet: ${okCount} eklendi, ${skipCount} atlandı`);
+
+  // Pipeline durumu — hata ayıklama ve ölçüm için JSONL log.
+  await debugLog({
+    jid,
+    msgId,
+    strategy: strategyUsed,
+    blocks: blocks.length,
+    textLen: text.length,
+    parsed: loads.length,
+    inserted: okCount,
+    skipped: skipCount,
+    verdict: okCount > 0 ? 'ok' : 'no_insert',
+    textHead: text.slice(0, 120).replace(/\n/g, ' '),
+  });
 }
 
 function jidToPhone(jid: string): string {

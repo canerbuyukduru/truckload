@@ -68,13 +68,14 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final name = _auth.currentUser?.name ?? 'Yük Veren';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('📦 İLANLARIM'),
+        title: const Text('İlanlarım'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.logout_rounded),
             tooltip: 'Çıkış',
             onPressed: _logout,
           ),
@@ -82,12 +83,10 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openPostSheet,
-        backgroundColor: AppTheme.primaryYellow,
-        foregroundColor: AppTheme.primaryBlack,
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text(
-          'YENİ İLAN',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          'Yeni ilan',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       body: SafeArea(
@@ -95,46 +94,118 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen> {
           color: AppTheme.primaryYellow,
           onRefresh: _refresh,
           child: ListView(
-            padding: const EdgeInsets.only(top: 12, bottom: 120),
+            padding: const EdgeInsets.only(top: AppTheme.space4, bottom: 120),
             children: [
+              // ─── Hero header ──────────────────────────────────────
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'Merhaba, $name 👋',
-                  style: const TextStyle(
-                    color: AppTheme.primaryYellow,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.space5,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(AppTheme.space5),
+                  decoration: BoxDecoration(
+                    borderRadius:
+                        BorderRadius.circular(AppTheme.radiusLg),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        AppTheme.primaryYellow.withValues(alpha: 0.12),
+                        AppTheme.accentIndigo.withValues(alpha: 0.08),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: AppTheme.primaryYellow.withValues(alpha: 0.25),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color:
+                              AppTheme.primaryYellow.withValues(alpha: 0.15),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusMd),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.waving_hand_rounded,
+                          color: AppTheme.primaryYellow,
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: AppTheme.space4),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Merhaba, $name',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: AppTheme.textLight,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_myLoads.length} aktif ilanın var',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: AppTheme.textMuted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                child: Text(
-                  'Yayınlanan ilanların aşağıda listelenir.',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTheme.space5),
+              // ─── Liste ya da empty state ──────────────────────────
               if (_myLoads.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(32),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTheme.space6,
+                    AppTheme.space8,
+                    AppTheme.space6,
+                    AppTheme.space6,
+                  ),
                   child: Column(
                     children: [
-                      Text('📭', style: TextStyle(fontSize: 60)),
-                      SizedBox(height: 12),
+                      Container(
+                        width: 88,
+                        height: 88,
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBackgroundAlt,
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusXl),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.inbox_rounded,
+                          color: AppTheme.textMuted,
+                          size: 44,
+                        ),
+                      ),
+                      const SizedBox(height: AppTheme.space5),
                       Text(
                         'Henüz ilanın yok',
-                        style: TextStyle(
-                          color: AppTheme.textLight,
-                          fontSize: 18,
+                        style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 6),
+                      const SizedBox(height: AppTheme.space2),
                       Text(
-                        'Sağ alttaki YENİ İLAN butonuna basarak paylaş.',
-                        style: TextStyle(color: AppTheme.textMuted),
+                        'Sağ alttaki "Yeni ilan" butonuna dokunarak\nilk ilanını paylaş.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: AppTheme.textMuted,
+                          height: 1.5,
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ],

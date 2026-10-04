@@ -233,3 +233,77 @@ export async function parseWithGemini(
 
   throw new Error(`Gemini tüm modellerde başarısız → ${lastError}`);
 }
+
+// ─── Enumeration pass — splitter 1 blok verince ikinci şans ──────────────
+// Küçük Gemini call'u: "Bu mesajda kaç ayrı ilan var?" — ucuz (maxOutput 256).
+// count ≥ 2 çıkarsa parseWithGemini'ye FORCE_MULTI hint ile tekrar çağır,
+// Gemini artık mesajı özetlemek yerine N adet obje üretmek zorunda.
+
+const ENUM_INSTRUCTION = `Sen bir yük ilan sayma asistanısın. Verilen WhatsApp mesajında KAÇ TANE AYRI yük ilanı olduğunu söyle.
+
+AYRI İLAN KRİTERLERİ:
+- Farklı rota (ör. "Bolu→İstanbul" + "Hatay→İzmir" = 2 ilan)
+- Aynı rota ama farklı yük cinsi (ör. "Antep→İstanbul küspe" + "Antep→İstanbul mısır" = 2 ilan)
+- Her satırda ok (➡️, →, ⇒) veya tireli rota (A - B) var → her biri ayrı ilan
+- Firma başlığı, "YÜKLEME YARIN", telefon numaraları İLAN SAYILMAZ.
+
+Çıktı yalnızca sayı: {"count": N}. Belirsizse 1 dön.`;
+
+const ENUM_SCHEMA = {
+  type: 'object',
+  properties: {
+    count: { type: 'integer' },
+  },
+  required: ['count'],
+};
+
+export async function enumerateLoadCount(
+  text: string,
+  apiKey: string,
+): Promise<number> {
+  const body = {
+    systemInstruction: { parts: [{ text: ENUM_INSTRUCTION }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: ENUM_SCHEMA,
+      maxOutputTokens: 128,
+      temperature: 0.0,
+    },
+  };
+  // Tek deneme, 429/503 → 1 kabul (fallback).
+  for (const model of MODEL_CHAIN) {
+    const url = `${BASE_ENDPOINT}/${model}:generateContent?key=${apiKey}`;
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      console.log(`[ENUM] ${model} → HTTP ${resp.status}`);
+      if (!resp.ok) continue;
+      const json = (await resp.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const raw = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { count?: number };
+      if (typeof parsed.count === 'number' && parsed.count > 0) {
+        return Math.min(parsed.count, 20); // güvenlik tavanı
+      }
+    } catch {
+      // yut, bir sonraki modele geç
+    }
+  }
+  return 1;
+}
+
+/// FORCE_MULTI hint ile parseWithGemini — "biliyoruz N ilan var, hepsini üret" vurgusu.
+export async function parseWithGeminiForceMulti(
+  text: string,
+  apiKey: string,
+  expectedCount: number,
+): Promise<ParsedBatch> {
+  const hint = `\n\n⚠️ DİKKAT: Bu mesajda ${expectedCount} AYRI ilan var. "loads" dizisinde TAM OLARAK ${expectedCount} obje üret. HİÇBİRİNİ ATLAMA, ÖZETLEME YAPMA.\n`;
+  return parseWithGemini(text + hint, apiKey);
+}

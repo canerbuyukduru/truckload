@@ -1,5 +1,5 @@
 // lib/features/auth/presentation/login_screen.dart
-// Yük veren giriş ekranı — telefon veya e-posta + şifre.
+// Modern giriş ekranı — hero header + inputs + CTA.
 
 import 'package:flutter/material.dart';
 import '../../../core/services/auth_service.dart';
@@ -78,58 +78,70 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('YÜK VEREN GİRİŞİ'),
+        title: const Text('Giriş'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: _back,
         ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+          padding: const EdgeInsets.fromLTRB(
+            AppTheme.space6,
+            AppTheme.space2,
+            AppTheme.space6,
+            AppTheme.space8,
+          ),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 20),
-                Container(
-                  width: 72,
-                  height: 72,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: AppTheme.primaryGradient,
-                    borderRadius: BorderRadius.circular(20),
+                const SizedBox(height: AppTheme.space5),
+                // ─── Hero ────────────────────────────────────────────
+                Center(
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryYellow.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                      border: Border.all(
+                        color: AppTheme.primaryYellow.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.inventory_2_rounded,
+                      color: AppTheme.primaryYellow,
+                      size: 32,
+                    ),
                   ),
-                  child: const Icon(Icons.lock_outline,
-                      color: AppTheme.primaryBlack, size: 34),
                 ),
-                const SizedBox(height: 20),
-                const Text(
+                const SizedBox(height: AppTheme.space4),
+                Text(
                   'Tekrar hoş geldin',
-                  style: TextStyle(
-                    color: AppTheme.textLight,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.3,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Telefon veya e-posta ile giriş yap',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+                const SizedBox(height: AppTheme.space1 + 2),
+                Text(
+                  'Yük veren hesabınla giriş yap',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppTheme.textMuted,
+                      ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: AppTheme.space8),
+                // ─── Form ────────────────────────────────────────────
                 TextFormField(
                   controller: _identifierCtrl,
                   keyboardType: TextInputType.emailAddress,
-                  style: const TextStyle(color: AppTheme.textLight, fontSize: 16),
                   decoration: const InputDecoration(
                     labelText: 'Telefon veya E-posta',
                     hintText: '05XX... veya ornek@sirket.com',
-                    prefixIcon: Icon(Icons.person_outline),
+                    prefixIcon: Icon(Icons.person_outline_rounded),
                   ),
                   validator: (v) {
                     final t = (v ?? '').trim();
@@ -144,18 +156,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppTheme.space3),
                 TextFormField(
                   controller: _passwordCtrl,
                   obscureText: _obscure,
-                  style: const TextStyle(color: AppTheme.textLight, fontSize: 16),
                   decoration: InputDecoration(
                     labelText: 'Şifre',
-                    prefixIcon: const Icon(Icons.lock_outline),
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
-                      icon: Icon(_obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined),
+                      icon: Icon(
+                        _obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
                       onPressed: () => setState(() => _obscure = !_obscure),
                     ),
                   ),
@@ -163,26 +176,31 @@ class _LoginScreenState extends State<LoginScreen> {
                       (v == null || v.isEmpty) ? 'Şifre gerekli' : null,
                   onFieldSubmitted: (_) => _login(),
                 ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
+                const SizedBox(height: AppTheme.space6),
+                // ─── CTA ─────────────────────────────────────────────
+                ElevatedButton(
                   onPressed: _loading ? null : _login,
-                  icon: _loading
+                  child: _loading
                       ? const SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(
-                              color: AppTheme.primaryBlack, strokeWidth: 2),
+                            color: AppTheme.primaryBlack,
+                            strokeWidth: 2.4,
+                          ),
                         )
-                      : const Icon(Icons.login),
-                  label: const Text('GİRİŞ YAP'),
+                      : const Text('Giriş yap'),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppTheme.space3),
+                // ─── Alt link ────────────────────────────────────────
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text(
+                    Text(
                       'Hesabın yok mu?',
-                      style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppTheme.textMuted,
+                          ),
                     ),
                     TextButton(
                       onPressed: _goRegister,

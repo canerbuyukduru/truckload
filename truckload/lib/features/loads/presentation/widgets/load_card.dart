@@ -1,5 +1,5 @@
 // lib/features/loads/presentation/widgets/load_card.dart
-// Yük ilanı kartı — tek bakışta tüm bilgiler + HEMEN ARA + WHATSAPP butonları
+// Modern yük kartı — dikey rota göstergesi + badge row + action footer.
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -18,194 +18,224 @@ class LoadCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(
+          AppTheme.space4,
+          AppTheme.space4,
+          AppTheme.space4,
+          AppTheme.space3,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Güzergah Satırı ─────────────────────────────────────────
+            // ─── Üst satır: badge + süre ──────────────────────────
             Row(
               children: [
-                // Kaynak rozeti (WhatsApp / Uygulama)
                 if (load.source == LoadSource.whatsapp)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.whatsappGreen.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Text(
-                      'WA',
-                      style: TextStyle(
-                        color: AppTheme.whatsappGreen,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                  _StatusBadge(
+                    label: 'WhatsApp',
+                    icon: Icons.message_rounded,
+                    color: AppTheme.whatsappGreen,
                   ),
                 if (isNearby) ...[
-                  const SizedBox(width: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.nearbyBlue.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Text(
-                      'YAKIN',
-                      style: TextStyle(
-                        color: AppTheme.nearbyBlue,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                  if (load.source == LoadSource.whatsapp)
+                    const SizedBox(width: AppTheme.space2),
+                  _StatusBadge(
+                    label: 'Yakın',
+                    icon: Icons.near_me_rounded,
+                    color: AppTheme.nearbyBlue,
                   ),
                 ],
                 const Spacer(),
-                // İlan yaşı
+                Icon(
+                  Icons.schedule_rounded,
+                  size: 13,
+                  color: AppTheme.textDim,
+                ),
+                const SizedBox(width: AppTheme.space1),
                 Text(
                   load.timeAgo,
-                  style: const TextStyle(
-                    color: AppTheme.textMuted,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppTheme.textDim,
                     fontSize: 12,
                   ),
                 ),
               ],
             ),
-
-            const SizedBox(height: 8),
-
-            // Çıkış ➔ Varış (büyük, belirgin)
-            Text(
-              _routeText,
-              style: const TextStyle(
-                color: AppTheme.textLight,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.5,
-              ),
+            const SizedBox(height: AppTheme.space3),
+            // ─── Rota (dikey, trip-style) ─────────────────────────
+            _RouteBlock(
+              originCity: load.originCity,
+              originDistrict: load.originDistrict,
+              destCity: load.destinationCity,
+              destDistrict: load.destinationDistrict,
             ),
-
-            const SizedBox(height: 6),
-
-            // Araç / Kasa / Tonaj / Yük cinsi satırı
+            const SizedBox(height: AppTheme.space4),
+            // ─── Attribute row ────────────────────────────────────
             Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              spacing: AppTheme.space2,
+              runSpacing: AppTheme.space2,
               children: [
                 if (load.vehicleType != null)
-                  _InfoChip(load.vehicleTypeLabel, Icons.local_shipping),
+                  _AttrChip(
+                    label: load.vehicleTypeLabel,
+                    icon: Icons.local_shipping_rounded,
+                  ),
                 if (load.bodyType != null)
-                  _InfoChip(load.bodyTypeLabel, Icons.inventory_2),
+                  _AttrChip(
+                    label: load.bodyTypeLabel,
+                    icon: Icons.inventory_2_rounded,
+                  ),
                 if (load.tonnage != null)
-                  _InfoChip(_formatTonnage(load.tonnage!), Icons.scale),
+                  _AttrChip(
+                    label: _formatTonnage(load.tonnage!),
+                    icon: Icons.scale_rounded,
+                  ),
                 if (load.loadType != null && load.loadType!.isNotEmpty)
-                  _InfoChip(load.loadType!, Icons.category),
+                  _AttrChip(
+                    label: load.loadType!,
+                    icon: Icons.category_rounded,
+                  ),
               ],
             ),
-
+            // ─── Pickup date highlight ────────────────────────────
             if (load.pickupDate != null && load.pickupDate!.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  const Icon(Icons.event, size: 14, color: AppTheme.primaryYellow),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      'Yükleme: ${load.pickupDate}',
-                      style: const TextStyle(
-                        color: AppTheme.primaryYellow,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+              const SizedBox(height: AppTheme.space3),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.space3,
+                  vertical: AppTheme.space2,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryYellow.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(
+                    color: AppTheme.primaryYellow.withValues(alpha: 0.3),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.event_available_rounded,
+                      size: 15,
+                      color: AppTheme.primaryYellow,
+                    ),
+                    const SizedBox(width: AppTheme.space2),
+                    Expanded(
+                      child: Text(
+                        'Yükleme ${load.pickupDate}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: AppTheme.primaryYellow,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
-
-            const SizedBox(height: 6),
-
-            // Fiyat / Ödeme
-            if (load.price != null || load.paymentType != PaymentType.belirtilmemis)
+            // ─── Fiyat / Ödeme ────────────────────────────────────
+            if (load.price != null ||
+                load.paymentType != PaymentType.belirtilmemis) ...[
+              const SizedBox(height: AppTheme.space3),
               Row(
                 children: [
                   if (load.price != null) ...[
-                    const Icon(Icons.attach_money, color: AppTheme.primaryYellow, size: 16),
                     Text(
                       load.price!,
-                      style: const TextStyle(
+                      style: theme.textTheme.titleLarge?.copyWith(
                         color: AppTheme.primaryYellow,
-                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppTheme.space2),
                   ],
                   if (load.paymentType == PaymentType.pesin)
-                    const _InfoChip('Peşin', Icons.payments, color: AppTheme.successGreen),
+                    _StatusBadge(
+                      label: 'Peşin',
+                      icon: Icons.payments_rounded,
+                      color: AppTheme.successGreen,
+                    ),
                   if (load.paymentType == PaymentType.vadeli)
-                    const _InfoChip('Vadeli', Icons.calendar_today),
+                    _StatusBadge(
+                      label: 'Vadeli',
+                      icon: Icons.calendar_month_rounded,
+                      color: AppTheme.textMuted,
+                    ),
                 ],
               ),
-
-            const SizedBox(height: 12),
-
-            // ── İletişim Butonları ──────────────────────────────────────
+            ],
+            const SizedBox(height: AppTheme.space4),
+            const Divider(height: 1),
+            const SizedBox(height: AppTheme.space3),
+            // ─── Action footer ────────────────────────────────────
             if (load.contactPhone.isNotEmpty) ...[
               Row(
                 children: [
                   Expanded(
-                    child: _ContactButton(
-                      label: 'HEMEN ARA',
-                      icon: Icons.phone,
-                      color: AppTheme.successGreen,
-                      onTap: () => _showPhonePicker(context, action: _call),
+                    flex: 3,
+                    child: _ActionButton(
+                      label: 'Ara',
+                      icon: Icons.phone_rounded,
+                      background: AppTheme.primaryYellow,
+                      foreground: AppTheme.primaryBlack,
+                      onTap: () =>
+                          _showPhonePicker(context, action: _call),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: AppTheme.space2),
                   Expanded(
-                    child: _ContactButton(
-                      label: 'WHATSAPP',
-                      icon: Icons.chat,
-                      color: AppTheme.whatsappGreen,
-                      onTap: () => _showPhonePicker(context, action: _whatsapp),
+                    flex: 3,
+                    child: _ActionButton(
+                      label: 'WhatsApp',
+                      icon: Icons.chat_rounded,
+                      background: AppTheme.whatsappGreen,
+                      foreground: Colors.white,
+                      onTap: () =>
+                          _showPhonePicker(context, action: _whatsapp),
                     ),
                   ),
                 ],
               ),
               if (load.contactPhones.length > 1) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '+${load.contactPhones.length - 1} ek numara',
-                  style: const TextStyle(
-                    color: AppTheme.textMuted,
-                    fontSize: 11,
-                    fontStyle: FontStyle.italic,
+                const SizedBox(height: AppTheme.space2),
+                Center(
+                  child: Text(
+                    '+${load.contactPhones.length - 1} ek numara mevcut',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.textDim,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
               ],
             ] else
               Container(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 10),
+                  horizontal: AppTheme.space3,
+                  vertical: AppTheme.space3,
+                ),
                 decoration: BoxDecoration(
-                  color: AppTheme.textMuted.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AppTheme.textMuted.withValues(alpha: 0.25),
-                  ),
+                  color: AppTheme.cardBackgroundAlt,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline,
-                        size: 16, color: AppTheme.textMuted),
-                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: AppTheme.textMuted,
+                    ),
+                    const SizedBox(width: AppTheme.space2),
                     Expanded(
                       child: Text(
-                        'İletişim bilgisi ilan metninde — yukarıya bak.',
-                        style: const TextStyle(
+                        'İletişim ilan metninde — detaylara bak.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
                           color: AppTheme.textMuted,
                           fontSize: 12,
                         ),
@@ -220,17 +250,6 @@ class LoadCard extends StatelessWidget {
     );
   }
 
-  // Güzergah metni — ilçe varsa parantez içinde
-  String get _routeText {
-    final origin = load.originDistrict != null
-        ? '${load.originCity} (${load.originDistrict})'
-        : load.originCity;
-    final dest = load.destinationDistrict != null
-        ? '${load.destinationCity} (${load.destinationDistrict})'
-        : load.destinationCity;
-    return '$origin  ➔  $dest';
-  }
-
   Future<void> _showPhonePicker(
     BuildContext context, {
     required Future<void> Function(BuildContext, String) action,
@@ -242,7 +261,6 @@ class LoadCard extends StatelessWidget {
       await action(context, phones.first);
       return;
     }
-    // Birden fazla numara → bottom sheet'ten seç
     final selected = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -250,26 +268,53 @@ class LoadCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Hangi numaradan iletişim?',
-                style: TextStyle(
-                  color: AppTheme.textLight,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
+              padding: EdgeInsets.fromLTRB(
+                AppTheme.space5,
+                AppTheme.space4,
+                AppTheme.space5,
+                AppTheme.space2,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.phone_rounded,
+                    color: AppTheme.primaryYellow,
+                    size: 22,
+                  ),
+                  SizedBox(width: AppTheme.space3),
+                  Text(
+                    'Hangi numarayı arayalım?',
+                    style: TextStyle(
+                      color: AppTheme.textLight,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
             ...phones.map(
               (p) => ListTile(
-                leading: const Icon(Icons.phone,
-                    color: AppTheme.successGreen),
-                title: Text(p,
-                    style: const TextStyle(color: AppTheme.textLight)),
+                leading: const Icon(
+                  Icons.phone_rounded,
+                  color: AppTheme.successGreen,
+                ),
+                title: Text(
+                  p,
+                  style: const TextStyle(
+                    color: AppTheme.textLight,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                trailing: const Icon(
+                  Icons.arrow_forward_rounded,
+                  color: AppTheme.textDim,
+                  size: 18,
+                ),
                 onTap: () => Navigator.pop(ctx, p),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppTheme.space3),
           ],
         ),
       ),
@@ -309,71 +354,242 @@ class LoadCard extends StatelessWidget {
   }
 
   static String _formatTonnage(double t) {
-    // 3.75 → "3.750 Kg" ; 20.0 → "20 Ton"
-    if (t < 1) return '${(t * 1000).toStringAsFixed(0)} Kg';
-    if (t == t.toInt().toDouble()) return '${t.toInt()} Ton';
-    return '${t.toStringAsFixed(2)} Ton';
+    if (t < 1) return '${(t * 1000).toStringAsFixed(0)} kg';
+    if (t == t.toInt().toDouble()) return '${t.toInt()} ton';
+    return '${t.toStringAsFixed(2)} ton';
   }
 }
 
-// ── Bilgi Chip'i ──────────────────────────────────────────────────────────────
+// ─── Dikey rota göstergesi ──────────────────────────────────────────────
 
-class _InfoChip extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
+class _RouteBlock extends StatelessWidget {
+  final String originCity;
+  final String? originDistrict;
+  final String destCity;
+  final String? destDistrict;
 
-  const _InfoChip(this.label, this.icon, {this.color = AppTheme.textMuted});
+  const _RouteBlock({
+    required this.originCity,
+    required this.originDistrict,
+    required this.destCity,
+    required this.destDistrict,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
+        // Sol dikey timeline
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: AppTheme.primaryYellow,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppTheme.primaryYellow.withValues(alpha: 0.3),
+                  width: 3,
+                ),
+              ),
+            ),
+            Container(
+              width: 2,
+              height: 28,
+              color: AppTheme.divider,
+            ),
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: AppTheme.accentIndigo,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppTheme.accentIndigo.withValues(alpha: 0.3),
+                  width: 3,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: AppTheme.space3),
+        // Sağ başlıklar
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                originCity,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (originDistrict != null)
+                Text(
+                  originDistrict!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              const SizedBox(height: AppTheme.space3),
+              Text(
+                destCity,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (destDistrict != null)
+                Text(
+                  destDistrict!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     );
   }
 }
 
-// ── İletişim Butonu ───────────────────────────────────────────────────────────
+// ─── Status badge (küçük renkli pill) ─────────────────────────────────────
 
-class _ContactButton extends StatelessWidget {
+class _StatusBadge extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
-  final VoidCallback onTap;
 
-  const _ContactButton({
+  const _StatusBadge({
     required this.label,
     required this.icon,
     required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.space2,
+        vertical: 3,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Attribute chip (nötr, chip-tema üstü) ────────────────────────────────
+
+class _AttrChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+
+  const _AttrChip({required this.label, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.space3,
+        vertical: AppTheme.space1 + 2,
+      ),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackgroundAlt,
+        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: AppTheme.textMuted),
+          const SizedBox(width: AppTheme.space1 + 2),
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppTheme.textLight,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Action button (filled, 48px touch) ──────────────────────────────────
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color background;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.background,
+    required this.foreground,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 18, color: Colors.white),
-      label: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
+    return SizedBox(
+      height: 44,
+      child: ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: background,
+          foregroundColor: foreground,
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.space3),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          ),
+          elevation: 0,
         ),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: color,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: foreground),
+            const SizedBox(width: AppTheme.space2),
+            Text(
+              label,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

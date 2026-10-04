@@ -1,87 +1,288 @@
 // Çok-ilanlı WhatsApp mesajlarını ilan bloklarına böl.
 //
-// Lojistik mesajları tipik olarak şöyle gelir:
+// Lojistik mesajları öngörülemeyen formatlarda gelir — splitter 6 farklı
+// delimiter stratejisi ile ayrıştırmayı dener. İlki eşleşen kazanır.
 //
-//   [HEADER]  (firma başlığı, "YARIN YÜKLEME" gibi ortak context)
-//   Rota 1 (ok veya tire ile)
-//   Rota 2
-//   Rota 3
-//   [FOOTER]  (telefonlar, iletişim, imza)
+// Hiyerarşi (en güvenilirden en aşağıya):
+//   1. ARROW         — ➡️ → ⇒ ok karakteri (en net rota göstergesi)
+//   2. NUMBERED      — "1.", "2.", "1)", "2)" ile başlayan satırlar
+//   3. SEPARATOR     — ---, ===, ***, •••, ~~~ gibi ayraç satırları
+//   4. DASH_ROUTE    — "Şehir1 - Şehir2" paterni (en az 2 adet)
+//   5. PHONE_ANCHOR  — her ilan kendi GSM numarasıyla bitiyor
+//   6. BLANK_LINE    — boş satırlarla ayrılmış birden fazla segment
 //
-// Her rota satırını AYRI blok yap + header + footer ekle (ortak context'i taşı).
-// Gemini bu bloku tek-ilan olarak sağlıklı parse eder.
-//
-// 1 blok veya 0 ok paterni → mesajı olduğu gibi tek blok döndür.
+// Hiçbir strateji 2+ blok vermezse tek blok döner.
 
 const ARROW_RE = /➡️|⟶|⇒|→|=>|>>|➜|⇨/u;
-// "Şehir1 - Şehir2" / "Şehir1 / Şehir2" / "Şehir1 Şehir2" tireli rota ayracı
-// (tek sayı tirelerini elemek için her iki tarafta en az 2 harf arıyoruz).
-const DASH_ROUTE_RE = /\b[\p{L}][\p{L}.]{1,}\s*[-/]\s*[\p{L}][\p{L}.]{1,}/u;
+const DASH_ROUTE_RE =
+  /\b[\p{L}][\p{L}.]{1,}\s*[-/]\s*[\p{L}][\p{L}.]{1,}/u;
+const NUMBERED_PREFIX_RE = /^\s*\(?\d{1,2}[.)\-:]\s+/;
+const BULLET_PREFIX_RE = /^\s*[•*▪▫◦●○■►▸]\s+/;
+const SEPARATOR_LINE_RE =
+  /^(?:[-=_~.*•●★#]{3,}|[─━═╌╍]{3,})\s*$/u;
+// Türkiye GSM: 05XX XXX XX XX, +90 5XX..., 5XX ... — telefon tespiti için
+// (splitter boundary'si olarak; validation değil).
+const PHONE_LIKE_RE =
+  /(?:\+?90[\s.()-]*)?0?5\d{2}[\s.()-]*\d{3}[\s.()-]*\d{2}[\s.()-]*\d{2}/;
 
-/// Blok: bir ilana karşılık gelen (header + rota satırı + footer) birleşik metin.
+/// Blok: bir ilana karşılık gelen (header + rota içeriği + footer) birleşik metin.
 export interface IlanBlock {
-  /// Gemini'ye yollanacak nihai metin (header + bu satır + footer)
+  /// Gemini'ye yollanacak nihai metin
   text: string;
-  /// Orijinal mesajdaki satır — logging için
+  /// Orijinal mesajdaki anchor satırı — logging için
   anchor: string;
+  /// Hangi strateji ile üretildi — debug/istatistik için
+  strategy:
+    | 'single'
+    | 'arrow'
+    | 'numbered'
+    | 'separator'
+    | 'dash_route'
+    | 'phone_anchor'
+    | 'blank_line';
 }
 
-/// Mesajdan ilan bloklarını üret. Tek blok dönerse mesajın tamamını tek Gemini çağrısıyla işle.
+/// Mesajdan ilan bloklarını üret.
 export function splitIntoBlocks(text: string): IlanBlock[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const rawLines = text.split(/\r?\n/);
+  const lines = rawLines.map((l) => l.trim());
+  const nonEmpty = lines.filter((l) => l.length > 0);
 
-  if (lines.length === 0) return [{ text, anchor: text }];
-
-  // 1) Ok içeren satırları işaretle — bunlar "ana rota" adayları.
-  const arrowIdx: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (ARROW_RE.test(lines[i])) arrowIdx.push(i);
+  if (nonEmpty.length === 0) {
+    return [{ text, anchor: text, strategy: 'single' }];
   }
 
-  // 2) Ok yoksa ama birden fazla "A - B" paterni varsa onları ilan say.
-  if (arrowIdx.length === 0) {
-    const dashIdx: number[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      if (DASH_ROUTE_RE.test(lines[i])) dashIdx.push(i);
-    }
-    // 2+ dash-rota varsa parçala, değilse tek blok.
-    if (dashIdx.length >= 2) return buildBlocks(lines, dashIdx);
-    return [{ text, anchor: text }];
+  // Hiyerarşik dene: ilki 2+ blok verirse döndür.
+  const tryOrder: Array<() => IlanBlock[] | null> = [
+    () => trySplitByArrow(lines),
+    () => trySplitByNumberedList(lines),
+    () => trySplitBySeparator(lines, rawLines),
+    () => trySplitByDashRoute(lines),
+    () => trySplitByBlankLine(rawLines),
+    () => trySplitByPhoneAnchor(lines),
+  ];
+
+  for (const tryFn of tryOrder) {
+    const result = tryFn();
+    if (result && result.length >= 2) return result;
   }
 
-  // 3) Tek ok → tek ilan, bütün mesaj tek bloka gider.
-  if (arrowIdx.length === 1) return [{ text, anchor: text }];
-
-  // 4) 2+ ok → her ok satırı ayrı blok, header+footer ortak.
-  return buildBlocks(lines, arrowIdx);
+  return [{ text, anchor: text, strategy: 'single' }];
 }
 
-function buildBlocks(lines: string[], routeIdx: number[]): IlanBlock[] {
+// ─── Strateji 1: Ok (en net rota göstergesi) ─────────────────────────────
+
+function trySplitByArrow(lines: string[]): IlanBlock[] | null {
+  const idx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0 && ARROW_RE.test(lines[i])) idx.push(i);
+  }
+  if (idx.length < 2) return null;
+  return buildBlocksFromIndices(lines, idx, 'arrow');
+}
+
+// ─── Strateji 2: Numaralı liste ───────────────────────────────────────────
+
+function trySplitByNumberedList(lines: string[]): IlanBlock[] | null {
+  const idx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (
+      lines[i].length > 0 &&
+      (NUMBERED_PREFIX_RE.test(lines[i]) || BULLET_PREFIX_RE.test(lines[i]))
+    ) {
+      idx.push(i);
+    }
+  }
+  if (idx.length < 2) return null;
+  // Her numaralı satır → bir sonraki numaralı satıra kadar olan bölümü ilana ekle.
+  return buildBlocksFromRanges(lines, idx, 'numbered');
+}
+
+// ─── Strateji 3: Separator satırı (---, ===) ──────────────────────────────
+
+function trySplitBySeparator(
+  trimmedLines: string[],
+  rawLines: string[],
+): IlanBlock[] | null {
+  const sepIdx: number[] = [];
+  for (let i = 0; i < trimmedLines.length; i++) {
+    if (SEPARATOR_LINE_RE.test(trimmedLines[i])) sepIdx.push(i);
+  }
+  if (sepIdx.length < 1) return null;
+
+  // Separator'lar mesajı [0..sep0, sep0+1..sep1, ..., sepN+1..end] bölümlerine ayırır.
+  const sections: string[][] = [];
+  let start = 0;
+  for (const s of sepIdx) {
+    const section = trimmedLines
+      .slice(start, s)
+      .filter((l) => l.length > 0);
+    if (section.length > 0) sections.push(section);
+    start = s + 1;
+  }
+  const tail = trimmedLines.slice(start).filter((l) => l.length > 0);
+  if (tail.length > 0) sections.push(tail);
+
+  // En az 2 "ilan-like" section (içinde ok veya dash-route var)
+  const ilanSections = sections.filter(
+    (sec) =>
+      sec.some((l) => ARROW_RE.test(l)) ||
+      sec.some((l) => DASH_ROUTE_RE.test(l)),
+  );
+  if (ilanSections.length < 2) return null;
+
+  return sections
+    .filter((sec) => sec.length > 0)
+    .map((sec) => ({
+      text: sec.join('\n'),
+      anchor: sec[0].slice(0, 60),
+      strategy: 'separator' as const,
+    }));
+}
+
+// ─── Strateji 4: Dash-route (A - B pattern) ───────────────────────────────
+
+function trySplitByDashRoute(lines: string[]): IlanBlock[] | null {
+  const idx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0 && DASH_ROUTE_RE.test(lines[i])) idx.push(i);
+  }
+  if (idx.length < 2) return null;
+  return buildBlocksFromIndices(lines, idx, 'dash_route');
+}
+
+// ─── Strateji 5: Boş satır segmentasyonu ──────────────────────────────────
+
+function trySplitByBlankLine(rawLines: string[]): IlanBlock[] | null {
+  // Birbirini takip eden en az 1 boş satır segment ayracı sayılır.
+  const segments: string[][] = [];
+  let current: string[] = [];
+  for (const l of rawLines) {
+    const t = l.trim();
+    if (t.length === 0) {
+      if (current.length > 0) {
+        segments.push(current);
+        current = [];
+      }
+    } else {
+      current.push(t);
+    }
+  }
+  if (current.length > 0) segments.push(current);
+
+  // En az 2 segment VE her birinde rota göstergesi (ok veya dash veya yeter uzunluk)
+  const ilanSegments = segments.filter(
+    (seg) =>
+      seg.some((l) => ARROW_RE.test(l)) ||
+      seg.some((l) => DASH_ROUTE_RE.test(l)) ||
+      seg.some((l) => PHONE_LIKE_RE.test(l)),
+  );
+  if (ilanSegments.length < 2) return null;
+
+  return segments
+    .filter((seg) => seg.length > 0)
+    .map((seg) => ({
+      text: seg.join('\n'),
+      anchor: seg[0].slice(0, 60),
+      strategy: 'blank_line' as const,
+    }));
+}
+
+// ─── Strateji 6: Phone-anchor (her ilan kendi numarasıyla biter) ──────────
+
+function trySplitByPhoneAnchor(lines: string[]): IlanBlock[] | null {
+  // Satırda telefon numarası varsa → o satırın SONU bir ilan sınırı.
+  const phoneIdx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0 && PHONE_LIKE_RE.test(lines[i])) phoneIdx.push(i);
+  }
+  if (phoneIdx.length < 2) return null;
+
+  // Boundaries: [0..phoneIdx[0]], [phoneIdx[0]+1..phoneIdx[1]], ...
+  const sections: string[][] = [];
+  let start = 0;
+  for (const p of phoneIdx) {
+    const section = lines
+      .slice(start, p + 1)
+      .filter((l) => l.length > 0);
+    if (section.length > 0) sections.push(section);
+    start = p + 1;
+  }
+  // Son kalan (phone sonrası footer) varsa ekle — ama ilan değil, ignore edilir.
+
+  if (sections.length < 2) return null;
+  return sections.map((sec) => ({
+    text: sec.join('\n'),
+    anchor: sec[0].slice(0, 60),
+    strategy: 'phone_anchor' as const,
+  }));
+}
+
+// ─── Yardımcı: ok/dash-route gibi "tek satır anchor" stratejileri için ─────
+
+function buildBlocksFromIndices(
+  lines: string[],
+  routeIdx: number[],
+  strategy: 'arrow' | 'dash_route',
+): IlanBlock[] {
+  const nonEmpty = lines.map((_, i) => i).filter((i) => lines[i].length > 0);
   const first = routeIdx[0];
   const last = routeIdx[routeIdx.length - 1];
-
-  // Header: ilk rota satırının üstü (firma başlığı, tarih etiketi).
-  const headerLines = lines.slice(0, first);
-  // Footer: son rota satırının altı (telefonlar, imza).
-  const footerLines = lines.slice(last + 1);
-
-  // Rota satırları arası "ara açıklamalar" (örn. "YARIN YÜKLEME:" gibi bir sub-header)
-  // basitlik adına context'e dahil etmiyoruz — Gemini zaten header'ı görecek.
-
+  const headerLines = nonEmpty.filter((i) => i < first).map((i) => lines[i]);
+  const footerLines = nonEmpty.filter((i) => i > last).map((i) => lines[i]);
   const header = headerLines.join('\n');
   const footer = footerLines.join('\n');
 
-  const blocks: IlanBlock[] = [];
-  for (const idx of routeIdx) {
+  return routeIdx.map((idx) => {
     const routeLine = lines[idx];
     const parts: string[] = [];
     if (header) parts.push(header);
     parts.push(routeLine);
     if (footer) parts.push(footer);
-    blocks.push({ text: parts.join('\n'), anchor: routeLine });
+    return { text: parts.join('\n'), anchor: routeLine, strategy };
+  });
+}
+
+// ─── Yardımcı: numaralı/bullet listesi için "aralık" tabanlı bloklama ──────
+
+function buildBlocksFromRanges(
+  lines: string[],
+  startIdx: number[],
+  strategy: 'numbered',
+): IlanBlock[] {
+  // Her start → bir sonraki start'a kadar olan tüm non-empty satırlar bir ilan.
+  const nonEmptyLines = lines.filter((l) => l.length > 0);
+  const headerLines: string[] = [];
+  // Header: ilk numaralı satırdan ÖNCE gelen tüm non-empty satırlar (firma başlığı)
+  const firstStart = startIdx[0];
+  for (let i = 0; i < firstStart; i++) {
+    if (lines[i].length > 0) headerLines.push(lines[i]);
+  }
+  const header = headerLines.join('\n');
+
+  // Footer: son numaralı satır başlangıcından sonraki tüm satırları o ilana ait sayarız,
+  // ayrıca TÜM phone numaralarını her bloka ekleriz (ortak context).
+  const allPhoneLines = nonEmptyLines.filter((l) => PHONE_LIKE_RE.test(l));
+  const phoneFooter = allPhoneLines.join('\n');
+
+  const blocks: IlanBlock[] = [];
+  for (let k = 0; k < startIdx.length; k++) {
+    const from = startIdx[k];
+    const to = k + 1 < startIdx.length ? startIdx[k + 1] : lines.length;
+    const bodyLines: string[] = [];
+    for (let i = from; i < to; i++) {
+      if (lines[i].length > 0) bodyLines.push(lines[i]);
+    }
+    const body = bodyLines.join('\n');
+    const parts: string[] = [];
+    if (header) parts.push(header);
+    parts.push(body);
+    if (phoneFooter && !body.match(PHONE_LIKE_RE)) parts.push(phoneFooter);
+    blocks.push({
+      text: parts.join('\n'),
+      anchor: bodyLines[0] ?? lines[from],
+      strategy,
+    });
   }
   return blocks;
 }

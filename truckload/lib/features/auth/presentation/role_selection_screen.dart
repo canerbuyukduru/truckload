@@ -1,5 +1,5 @@
 // lib/features/auth/presentation/role_selection_screen.dart
-// Uygulama ilk açıldığında kullanıcı rolünü seçer: yük veren mi, taşıyıcı mı?
+// Modern açılış ekranı — hero header + iki role kartı.
 
 import 'package:flutter/material.dart';
 import '../../../core/services/auth_service.dart';
@@ -19,7 +19,6 @@ class RoleSelectionScreen extends StatelessWidget {
     if (role == UserRole.carrier) {
       next = const ChatbotScreen();
     } else {
-      // Yük veren: zaten giriş yaptıysa doğrudan ana sayfa, yoksa login.
       next = AuthService().isLoggedIn
           ? const ShipperHomeScreen()
           : const LoginScreen();
@@ -35,53 +34,98 @@ class RoleSelectionScreen extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(
+            AppTheme.space6,
+            AppTheme.space4,
+            AppTheme.space6,
+            AppTheme.space4,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 20),
-              const Center(
-                child: Text('🚛',
-                    style: TextStyle(fontSize: 64)),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'YÜKBUL\'a Hoş Geldin',
-                style: TextStyle(
-                  color: AppTheme.primaryYellow,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.2,
+              const SizedBox(height: AppTheme.space6),
+              // ─── Logo bloğu ───────────────────────────────────────
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryYellow.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                    border: Border.all(
+                      color: AppTheme.primaryYellow.withValues(alpha: 0.35),
+                      width: 1,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.local_shipping_rounded,
+                    color: AppTheme.primaryYellow,
+                    size: 36,
+                  ),
                 ),
+              ),
+              const SizedBox(height: AppTheme.space5),
+              // ─── Başlık ───────────────────────────────────────────
+              Text(
+                'YükBul',
+                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                    ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Kendini nasıl tanımlarsın?',
-                style: TextStyle(color: AppTheme.textLight, fontSize: 16),
+              const SizedBox(height: AppTheme.space2),
+              Text(
+                'Türkiye\'nin yük–taşıyıcı eşleştirme ağı',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppTheme.textMuted,
+                      height: 1.4,
+                    ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: AppTheme.space8),
+              // ─── Rol kartları ─────────────────────────────────────
               _RoleCard(
-                emoji: '📦',
+                icon: Icons.inventory_2_rounded,
+                badgeColor: AppTheme.primaryYellow,
                 title: 'Yük Veren',
-                subtitle: 'Taşıtacak yüküm var, ilan paylaşmak istiyorum',
+                subtitle: 'Taşıtacak yükün var',
+                description: 'İlan paylaş, teklifleri karşılaştır, en uygun taşıyıcıyı seç.',
                 onTap: () => _pick(context, UserRole.shipper),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppTheme.space3),
               _RoleCard(
-                emoji: '🚚',
-                title: 'Taşıyıcı (Şoför)',
-                subtitle: 'Aracım var, taşıyacak yük arıyorum',
+                icon: Icons.local_shipping_rounded,
+                badgeColor: AppTheme.accentIndigo,
+                title: 'Taşıyıcı',
+                subtitle: 'Aracın var, yük arıyorsun',
+                description: 'Rotana uygun yükleri bul, firmayla doğrudan iletişime geç.',
                 onTap: () => _pick(context, UserRole.carrier),
               ),
               const Spacer(),
-              const Text(
-                'Bu seçimi daha sonra ayarlardan değiştirebilirsin.',
-                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
-                textAlign: TextAlign.center,
+              // ─── Alt bilgi ────────────────────────────────────────
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: AppTheme.textDim,
+                  ),
+                  const SizedBox(width: AppTheme.space1 + 2),
+                  Flexible(
+                    child: Text(
+                      'Bu seçimi ayarlardan değiştirebilirsin',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppTheme.textDim,
+                            fontSize: 12,
+                          ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTheme.space2),
             ],
           ),
         ),
@@ -91,70 +135,89 @@ class RoleSelectionScreen extends StatelessWidget {
 }
 
 class _RoleCard extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
+  final Color badgeColor;
   final String title;
   final String subtitle;
+  final String description;
   final VoidCallback onTap;
 
   const _RoleCard({
-    required this.emoji,
+    required this.icon,
+    required this.badgeColor,
     required this.title,
     required this.subtitle,
+    required this.description,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppTheme.cardBackground,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF3A3A3A), width: 1.5),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryYellow.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
+    return Material(
+      color: AppTheme.cardBackground,
+      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        splashColor: badgeColor.withValues(alpha: 0.06),
+        highlightColor: badgeColor.withValues(alpha: 0.04),
+        child: Container(
+          padding: const EdgeInsets.all(AppTheme.space5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            border: Border.all(color: AppTheme.divider, width: 1),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: badgeColor, size: 28),
               ),
-              alignment: Alignment.center,
-              child: Text(emoji, style: const TextStyle(fontSize: 32)),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: AppTheme.textLight,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
+              const SizedBox(width: AppTheme.space4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: AppTheme.textMuted,
-                      fontSize: 13,
-                      height: 1.4,
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppTheme.textMuted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: AppTheme.space2),
+                    Text(
+                      description,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppTheme.textDim,
+                            fontSize: 12,
+                            height: 1.5,
+                          ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Icon(Icons.chevron_right,
-                color: AppTheme.primaryYellow, size: 28),
-          ],
+              const SizedBox(width: AppTheme.space2),
+              Icon(
+                Icons.arrow_forward_rounded,
+                color: badgeColor,
+                size: 22,
+              ),
+            ],
+          ),
         ),
       ),
     );
