@@ -46,6 +46,9 @@ dependencies:
   # Supabase: WhatsApp'tan gelen canlı yük verisi
   supabase_flutter: ^2.5.6
 
+  # Modern tipografi — Inter (ui-ux-pro-max önerisi: premium productivity)
+  google_fonts: ^6.2.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

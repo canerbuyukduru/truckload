@@ -103,6 +103,11 @@ desktop.ini
 *.log
 logs/
 
+# ─── Python cache (ui-ux-pro-max skill script'leri) ───────────────────────
+__pycache__/
+*.pyc
+*.pyo
+
 # ─── Test / Coverage ──────────────────────────────────────────────────────
 coverage/
 *.lcov
