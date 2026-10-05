@@ -192,10 +192,78 @@ export interface PipelineResult {
 
 // ─── 1. Aşama: Gemini Çağrısı (Tek Seferde Tüm Mesaj + Otomatik Yeniden Deneme) ────
 
+// 2. + 3. Aşama: şablon metni → ParsedLoad[] → validator.
+function processTemplate(rawText: string): PipelineResult {
+  const rawLoads = parseTemplateText(rawText);
+  const validations: ValidationResult[] = [];
+  const validatedLoads: ParsedLoad[] = [];
+
+  for (const rawLoad of rawLoads) {
+    const v = validateAndEnrichLoad(rawLoad);
+    validations.push(v);
+    if (v.isValid) {
+      validatedLoads.push(v.enrichedLoad);
+    } else {
+      console.warn(`[VALIDATOR] Güven skoru düşük ilan elendi: ${v.issues.join(' | ')}`);
+    }
+  }
+
+  return { rawTemplate: rawText, loads: validatedLoads, validations };
+}
+
+// OmniRoute gateway (OpenAI-uyumlu) — OMNIROUTE_URL tanımlıysa önce bu denenir.
+// Gemini kotası dolunca OmniRoute combo'su diğer ücretsiz sağlayıcılara düşer.
+// Hata olursa null döner → doğrudan Gemini yoluna fallback.
+async function callOmniRoute(text: string): Promise<string | null> {
+  const baseUrl = process.env.OMNIROUTE_URL;
+  if (!baseUrl) return null;
+
+  const model = process.env.OMNIROUTE_MODEL || 'auto';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (process.env.OMNIROUTE_API_KEY) {
+    headers.Authorization = `Bearer ${process.env.OMNIROUTE_API_KEY}`;
+  }
+
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: text },
+        ],
+        max_tokens: 2048,
+        temperature: 0.1,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      console.warn(`[OMNIROUTE] ${model} HTTP ${res.status}: ${errText.slice(0, 200)} → Gemini'ye düşülüyor`);
+      return null;
+    }
+    const json = (await res.json()) as any;
+    const rawText: string = json.choices?.[0]?.message?.content ?? '';
+    if (!rawText) {
+      console.warn(`[OMNIROUTE] ${model} boş cevap → Gemini'ye düşülüyor`);
+      return null;
+    }
+    console.log(`[OMNIROUTE] ${model} → ${json.model ?? '?'} OK`);
+    return rawText;
+  } catch (e: any) {
+    console.warn(`[OMNIROUTE] network hatası: ${e.message} → Gemini'ye düşülüyor`);
+    return null;
+  }
+}
+
 export async function parseWithGeminiTemplate(
   text: string,
   apiKey: string,
 ): Promise<PipelineResult> {
+  const omniText = await callOmniRoute(text);
+  if (omniText !== null) return processTemplate(omniText);
+
   const body = {
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
     contents: [{ role: 'user', parts: [{ text }] }],
@@ -237,28 +305,7 @@ export async function parseWithGeminiTemplate(
         const json = (await res.json()) as any;
         const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
 
-        // 2. Aşama: Şablonu ParsedLoad objelerine çevir
-        const rawLoads = parseTemplateText(rawText);
-
-        // 3. Aşama: Katı Kural Kalkanı (Validator & Enricher) ile denetle ve zenginleştir
-        const validations: ValidationResult[] = [];
-        const validatedLoads: ParsedLoad[] = [];
-
-        for (const rawLoad of rawLoads) {
-          const v = validateAndEnrichLoad(rawLoad);
-          validations.push(v);
-          if (v.isValid) {
-            validatedLoads.push(v.enrichedLoad);
-          } else {
-            console.warn(`[VALIDATOR] Güven skoru düşük ilan elendi: ${v.issues.join(' | ')}`);
-          }
-        }
-
-        return {
-          rawTemplate: rawText,
-          loads: validatedLoads,
-          validations,
-        };
+        return processTemplate(rawText);
       } catch (e: any) {
         lastError = `${model} network hatası: ${e.message}`;
         await SLEEP(1500);

@@ -1,6 +1,6 @@
 # YükBul — İlerleme Notu
 
-**Son güncelleme:** 2026-10-04
+**Son güncelleme:** 2026-10-06
 
 ## 1. Uygulama Durumu (Flutter Mobil)
 
@@ -78,3 +78,22 @@ Lojistik WhatsApp gruplarından ve DM'lerinden gelen ham mesajları parse edip c
 2. **Flutter Mobil Uygulamayı Canlı Veriyle Çalıştırma:**
    - `cd truckload && flutter run --dart-define=USE_SUPABASE=true --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`
    - Supabase'e düşen bu 4 ilan mobil uygulamada anında listelenecektir.
+
+---
+
+## 6. Kaldığımız Yer (2026-10-06)
+
+**Öncelik:** Mesajlardaki ilanları eksiksiz ve doğru çekmek.
+
+**Yapılanlar:**
+- `backend/test/eval_fixtures.ts` eklendi. 10 fixture mesajını (30 ilan) canlı pipeline'dan geçirir, ilan sayısı + rotaları karşılaştırır, detayı `logs/eval-*.json`'a yazar.
+  - Çalıştır: `cd backend && npx tsx test/eval_fixtures.ts [fixture-id]`
+- İlk eval: 4/10 mesaj işlendi, 4'ü de doğru (7/7 ilan, telefonlar tam). Kalan 6 mesaj Gemini kotası (429, `gemini-3.8-flash` günlük 20 istek) ve 503 nedeniyle test edilemedi.
+- `two_stage_parser.ts`'e OmniRoute desteği eklendi: `OMNIROUTE_URL` tanımlıysa önce OmniRoute'a gider, hata olursa doğrudan Gemini'ye düşer.
+- OmniRoute (v3.8.48) global kuruldu: `omniroute serve --daemon --no-open --no-tray` → `http://localhost:20128`. Henüz provider bağlı değil.
+
+**Yarın yapılacaklar:**
+1. Kullanıcı provider anahtarlarını eklesin: `omniroute keys add google|groq|openrouter <KEY>`.
+2. Combo oluştur (Gemini → Groq → OpenRouter), `backend/.env`'e `OMNIROUTE_URL=http://localhost:20128/v1` ve `OMNIROUTE_MODEL=<combo>` yaz.
+3. Eval'i tüm 10 mesajla tekrar çalıştır; özellikle `hatay-dortyol-7-rotalar`, `mkpasa-7-rota-separator`, `origin-fgl-3-rota`.
+4. Gemini dışı modellerin `[ILAN]` şablonuna uyumunu `rawTemplate` üzerinden kontrol et.
