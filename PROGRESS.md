@@ -109,3 +109,17 @@ Lojistik WhatsApp gruplarından ve DM'lerinden gelen ham mesajları parse edip c
 2. Canlı WhatsApp ile uçtan uca test (backend'i başlat, gerçek mesaj gönder, Supabase'e düşen ilanları kontrol et).
 3. Flutter uygulamasını canlı Supabase verisiyle çalıştır.
 4. Groq anahtarı sohbet kaydında paylaşıldı → yenilenmeli.
+
+---
+
+## 2026-10-11 — Güvenlik incelemesi + sadece DM
+
+**Yapılan:** Backend artık **sadece özel mesajları (DM)** işliyor; grup/kanal/yayın mesajları atlanıyor (`wa.ts`). Sebep: grup üyeleri opt-in vermemişti (KVKK). İlan sahipleri ilanı bize özelden atacak.
+
+**Açık güvenlik maddeleri (şimdilik ertelendi):**
+1. `anon_insert_app_loads` RLS: anon key'i olan herkes sahte ilan ekleyebiliyor, `expires_at`/`is_active`/`wa_*` alanlarını kendisi set edebiliyor → Supabase Auth gelince `user_id = auth.uid()` + sunucu tarafı alanlar (trigger).
+2. `public_read_active` tüm sütunları açıyor (`wa_sender`, `wa_sender_name`, `raw_text`) → sadece gerekli sütunları veren view.
+3. Mesaj uzunluğu / gönderen başına limit yok → LLM kotası tüketilebilir.
+4. LLM çıktısındaki serbest metin alanları (price, load_type, pickup_date) uzunluk/içerik kontrolsüz; validator'daki `prefix.startsWith('05')` operatör listesini etkisiz kılıyor.
+5. Flutter: API key'ler APK'ya gömülü / SharedPreferences'ta düz; auth tamamen lokal mock; release debug key ile imzalı; kullanılmayan Bluetooth izinleri.
+6. DM'den başkasının ilanı iletilirse numara sahibinin onayı yok → numara ≠ gönderen ise işaretle.

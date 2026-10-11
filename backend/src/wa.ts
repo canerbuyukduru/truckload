@@ -180,21 +180,21 @@ async function handleMessage(
     console.log(`[WA/self-test] Kendi numaranızdan test mesajı alındı`);
   }
 
-  const isGroup = jid.endsWith('@g.us');
   const isDm = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
 
-  // Sadece DM veya Grupları kabul et (newsletter / broadcast atla)
-  if (!isDm && !isGroup) {
-    console.log(`[WA/skip] Desteklenmeyen kanal (jid=${jid})`);
+  // Sadece DM kabul et. Grup mesajları işlenmez: grup üyeleri opt-in vermedi (KVKK);
+  // ilan sahipleri ilanlarını bize özelden iletir.
+  if (!isDm) {
+    console.log(`[WA/skip] DM değil (jid=${jid})`);
     return;
   }
 
-  const senderName = msg.pushName ?? (isGroup ? 'Grup Üyesi' : null);
+  const senderName = msg.pushName ?? null;
   const msgId = msg.key.id!;
   const upper = text.trim().toUpperCase();
 
-  // Sadece DM mesajlarında opt-in / opt-out ve hoşgeldin mesajı yönet (gruplara spam yapma)
-  if (isDm && !msg.key.fromMe) {
+  // Opt-in / opt-out ve hoşgeldin mesajı
+  if (!msg.key.fromMe) {
     if (upper === 'DURDUR' || upper === 'STOP') {
       if (!optIn.opted_out.includes(jid)) {
         optIn.opted_out.push(jid);
