@@ -1,6 +1,6 @@
 # YükBul — İlerleme Notu
 
-**Son güncelleme:** 2026-10-06
+**Son güncelleme:** 2026-10-11
 
 ## 1. Uygulama Durumu (Flutter Mobil)
 
@@ -81,19 +81,31 @@ Lojistik WhatsApp gruplarından ve DM'lerinden gelen ham mesajları parse edip c
 
 ---
 
-## 6. Kaldığımız Yer (2026-10-06)
+## 6. Kaldığımız Yer (2026-10-11)
 
 **Öncelik:** Mesajlardaki ilanları eksiksiz ve doğru çekmek.
 
-**Yapılanlar:**
-- `backend/test/eval_fixtures.ts` eklendi. 10 fixture mesajını (30 ilan) canlı pipeline'dan geçirir, ilan sayısı + rotaları karşılaştırır, detayı `logs/eval-*.json`'a yazar.
-  - Çalıştır: `cd backend && npx tsx test/eval_fixtures.ts [fixture-id]`
-- İlk eval: 4/10 mesaj işlendi, 4'ü de doğru (7/7 ilan, telefonlar tam). Kalan 6 mesaj Gemini kotası (429, `gemini-3.8-flash` günlük 20 istek) ve 503 nedeniyle test edilemedi.
-- `two_stage_parser.ts`'e OmniRoute desteği eklendi: `OMNIROUTE_URL` tanımlıysa önce OmniRoute'a gider, hata olursa doğrudan Gemini'ye düşer.
-- OmniRoute (v3.8.48) global kuruldu: `omniroute serve --daemon --no-open --no-tray` → `http://localhost:20128`. Henüz provider bağlı değil.
+**Sonuç:** 10 fixture mesajı / 30 ilan → **30/30 doğru** (rota, telefon, tonaj).
 
-**Yarın yapılacaklar:**
-1. Kullanıcı provider anahtarlarını eklesin: `omniroute keys add google|groq|openrouter <KEY>`.
-2. Combo oluştur (Gemini → Groq → OpenRouter), `backend/.env`'e `OMNIROUTE_URL=http://localhost:20128/v1` ve `OMNIROUTE_MODEL=<combo>` yaz.
-3. Eval'i tüm 10 mesajla tekrar çalıştır; özellikle `hatay-dortyol-7-rotalar`, `mkpasa-7-rota-separator`, `origin-fgl-3-rota`.
-4. Gemini dışı modellerin `[ILAN]` şablonuna uyumunu `rawTemplate` üzerinden kontrol et.
+**AI sağlayıcı zinciri (`two_stage_parser.ts`):**
+1. `OMNIROUTE_URL` tanımlıysa OmniRoute (opsiyonel, şu an kullanılmıyor — yönetim API'si dashboard login istiyor).
+2. Doğrudan Gemini (`gemini-flash-latest` → `gemini-2.5-flash` → `gemini-3.8-flash`).
+3. Gemini başarısız olursa **Groq** (`GROQ_API_KEY`, model `openai/gpt-oss-120b`). Free tier 8000 TPM → `max_tokens: 4096` + 429'da bekle-tekrar dene.
+
+**Düzeltilen hatalar:**
+- `cities.ts normalize()`: `"İ".toLowerCase()` → `"i̇"` olduğu için BÜYÜK HARFLİ il adları (MANİSA, İZMİR) tanınmıyordu, validator ilanı eliyordu.
+- Tonaj: LLM "3.750 KG"yi 0.00375 ton yazıyordu. Model artık ağırlığı birimiyle aynen yazıyor, `parseTonnage()` kodda tona çeviriyor.
+- "Hatay ➡️ İzmir + Bandırma" = TEK ilan; VARIS_IL ilk şehir, VARIS_ILCE "+ Bandırma uğramalı".
+- "Kırkayak" yük değil araç (kamyon).
+
+**Test araçları:**
+- `cd backend && npx tsx test/eval_fixtures.ts` → canlı eval, `logs/eval-*.json`.
+- `npx tsx test/eval_report.ts` → `logs/eval-report.html` (mesaj + çekilen ilanlar yan yana).
+- Sadece Groq'u test et: `GEMINI_API_KEY=invalid-force-groq npx tsx test/eval_fixtures.ts`.
+- Not: `splitter.test.ts`'teki 2 hata eski; splitter canlı akışta kullanılmıyor.
+
+**Sonraki adımlar:**
+1. Gemini kotası yenilenince eval'i Gemini ile de çalıştır (düzeltmeler sonrası tam Gemini testi yapılmadı).
+2. Canlı WhatsApp ile uçtan uca test (backend'i başlat, gerçek mesaj gönder, Supabase'e düşen ilanları kontrol et).
+3. Flutter uygulamasını canlı Supabase verisiyle çalıştır.
+4. Groq anahtarı sohbet kaydında paylaşıldı → yenilenmeli.

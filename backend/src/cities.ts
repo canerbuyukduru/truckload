@@ -16,8 +16,12 @@ export const TR_CITIES: readonly string[] = [
 
 /// Türkçe karakterleri sadeleştir + lowercase. Regex eşlemesi için.
 export function normalize(s: string): string {
+  // İ'yi toLowerCase'den ÖNCE çevir: JS "İ".toLowerCase() → "i̇" (i + U+0307)
+  // üretir ve "MANİSA"/"İZMİR" gibi büyük harfli il adları eşleşmez.
   return s
+    .replace(/İ/g, 'i')
     .toLowerCase()
+    .replace(/̇/g, '')
     .replace(/ı/g, 'i')
     .replace(/İ/g, 'i')
     .replace(/ş/g, 's')

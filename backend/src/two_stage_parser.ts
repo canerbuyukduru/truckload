@@ -33,7 +33,7 @@ VARIS_IL: [Türkiye'nin 81 ilinden biri]
 VARIS_ILCE: [Varsa ilçe adı veya yaka, yoksa -]
 ARAC: [tir | kamyon | kamyonet | cekici | diger | -]
 KASA: [kapali | acik | damper | frigo | tenteli | lowbed | sal | diger | -]
-TONAJ: [Sayı olarak ton cinsinden, örn: 24 veya 3.75, yoksa -]
+TONAJ: [Mesajdaki ağırlığı BİRİMİYLE AYNEN yaz, örn: 3.750 KG, 1 TON, 24 ton, yoksa -]
 YUK: [Yük cinsi örn: palet, küspe, mısır, koli, yoksa -]
 FIYAT: [Metin olarak örn: 18.000 TL, yoksa -]
 ODEME: [pesin | vadeli | belirtilmemis]
@@ -70,12 +70,39 @@ KRİTİK LOJİSTİK KURALLARI:
    - Şehir kısaltmaları: Antep→Gaziantep, Urfa→Şanlıurfa, Maraş→Kahramanmaraş, Afyon→Afyonkarahisar.
 5. ARAÇ, KASA VE TONAJ BİLGİSİ:
    - "13.60", "KS", "Kısa Dorse" ifadeleri TONAJ DEĞİLDİR; dorse/araç boyudur → ARAC: tir, KASA: kapali/tenteli.
-   - "10 teker" → ARAC: kamyon.
-   - Kilogram verilmişse tona çevir: "3.750 KG" → TONAJ: 3.75, "200 KG" → TONAJ: 0.2.
-6. TELEFON NUMARASI FORMATI:
+   - "10 teker", "Kırkayak" → ARAC: kamyon (bunlar YUK değildir).
+   - Ağırlığı DÖNÜŞTÜRME, birimiyle aynen yaz: "3.750 KG" → TONAJ: 3.750 KG, "1 TON" → TONAJ: 1 TON.
+6. ÇOKLU VARIŞ ("+" İLE BİRLEŞİK DURAKLAR):
+   - "Hatay ➡️ İzmir + Bandırma" veya "Eskişehir➡️Afyon+Antalya" TEK araçla iki durağa teslimattır → TEK [ILAN] yaz, ASLA bölme.
+   - VARIS_IL = "+" işaretinden ÖNCEKİ İLK şehir (örn: İzmir, Afyonkarahisar).
+   - VARIS_ILCE = "+ <ikinci durak> uğramalı" (örn: "+ Bandırma uğramalı", "+ Antalya uğramalı").
+7. TELEFON NUMARASI FORMATI:
    - Tüm telefon numaralarını 11 haneli "05XXXXXXXXX" formatına getir (örn: 05326326958).`;
 
 // ─── 2. Aşama: Standart Ara Metni JSON / ParsedLoad'a Çevirici ───────────────
+
+/// Ham ağırlık metni → ton. Birim dönüşümü modelde değil burada (LLM'ler
+/// "3.750 KG"yi 3,75 kg sanıp 0.00375 yazıyordu).
+/// "3.750 KG" → 3.75, "200 KG" → 0.2, "1 TON" → 1, "3,5 ton" → 3.5, "3750" → 3.75
+export function parseTonnage(raw: string): number | null {
+  const s = raw.toUpperCase();
+  const m = s.match(/\d+(?:[.,]\d+)*/);
+  if (!m) return null;
+  let numStr = m[0];
+  const isKg = /\bK(G|ILO)/.test(s) || /\d\s*KG/.test(s);
+
+  if (/^\d{1,3}(\.\d{3})+$/.test(numStr) && !/TON/.test(s)) {
+    numStr = numStr.replace(/\./g, ''); // TR binlik ayırıcı: 3.750 → 3750
+  } else {
+    numStr = numStr.replace(',', '.');
+  }
+  let num = parseFloat(numStr);
+  if (isNaN(num) || num <= 0) return null;
+
+  if (isKg || num >= 100) num = num / 1000; // birimsiz ≥100 → kg kabul et
+  num = parseFloat(num.toFixed(2));
+  return num > 0 && num <= 100 ? num : null;
+}
 
 export function parseTemplateText(rawTemplateText: string): ParsedLoad[] {
   const loads: ParsedLoad[] = [];
@@ -121,15 +148,7 @@ function parseSingleBlock(block: string): ParsedLoad | null {
   const originCity = rawOriginCity ? resolveCity(normalize(rawOriginCity)) ?? rawOriginCity : null;
   const destCity = rawDestCity ? resolveCity(normalize(rawDestCity)) ?? rawDestCity : null;
 
-  // Tonaj
-  let tonnage: number | null = null;
-  if (data['TONAJ']) {
-    const cleaned = data['TONAJ'].replace(',', '.').replace(/[^0-9.]/g, '');
-    const num = parseFloat(cleaned);
-    if (!isNaN(num) && num > 0 && num <= 100) {
-      tonnage = num;
-    }
-  }
+  const tonnage = data['TONAJ'] ? parseTonnage(data['TONAJ']) : null;
 
   // Araç tipi
   const validVehicles = ['tir', 'kamyon', 'kamyonet', 'cekici', 'diger'];
@@ -211,59 +230,92 @@ function processTemplate(rawText: string): PipelineResult {
   return { rawTemplate: rawText, loads: validatedLoads, validations };
 }
 
-// OmniRoute gateway (OpenAI-uyumlu) — OMNIROUTE_URL tanımlıysa önce bu denenir.
-// Gemini kotası dolunca OmniRoute combo'su diğer ücretsiz sağlayıcılara düşer.
-// Hata olursa null döner → doğrudan Gemini yoluna fallback.
-async function callOmniRoute(text: string): Promise<string | null> {
-  const baseUrl = process.env.OMNIROUTE_URL;
-  if (!baseUrl) return null;
-
-  const model = process.env.OMNIROUTE_MODEL || 'auto';
+// OpenAI-uyumlu /chat/completions çağrısı (OmniRoute, Groq...).
+// Hata olursa null döner → çağıran bir sonraki sağlayıcıya düşer.
+async function callOpenAICompat(
+  label: string,
+  baseUrl: string,
+  model: string,
+  apiKey: string | undefined,
+  text: string,
+): Promise<string | null> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (process.env.OMNIROUTE_API_KEY) {
-    headers.Authorization = `Bearer ${process.env.OMNIROUTE_API_KEY}`;
-  }
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const body = JSON.stringify({
+    model,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: text },
+    ],
+    // Groq max_tokens'ı TPM limitinden (free: 8000) düşer → reasoning + ~15 ilan için yeterli, limiti zorlamaz.
+    max_tokens: 4096,
+    temperature: 0.1,
+  });
 
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: text },
-        ],
-        max_tokens: 2048,
-        temperature: 0.1,
-      }),
-    });
+    let res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, { method: 'POST', headers, body });
+    // 429 (dakikalık limit) → retry-after kadar bekle (en fazla 30sn), 1 kez tekrar dene.
+    if (res.status === 429) {
+      const waitSec = Math.min(Number(res.headers.get('retry-after')) || 15, 30);
+      console.warn(`[${label}] ${model} HTTP 429 → ${waitSec}sn bekleniyor…`);
+      await SLEEP(waitSec * 1000);
+      res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, { method: 'POST', headers, body });
+    }
     if (!res.ok) {
       const errText = await res.text();
-      console.warn(`[OMNIROUTE] ${model} HTTP ${res.status}: ${errText.slice(0, 200)} → Gemini'ye düşülüyor`);
+      console.warn(`[${label}] ${model} HTTP ${res.status}: ${errText.slice(0, 200)}`);
       return null;
     }
     const json = (await res.json()) as any;
     const rawText: string = json.choices?.[0]?.message?.content ?? '';
     if (!rawText) {
-      console.warn(`[OMNIROUTE] ${model} boş cevap → Gemini'ye düşülüyor`);
+      console.warn(`[${label}] ${model} boş cevap`);
       return null;
     }
-    console.log(`[OMNIROUTE] ${model} → ${json.model ?? '?'} OK`);
+    console.log(`[${label}] ${model} → ${json.model ?? '?'} OK`);
     return rawText;
   } catch (e: any) {
-    console.warn(`[OMNIROUTE] network hatası: ${e.message} → Gemini'ye düşülüyor`);
+    console.warn(`[${label}] network hatası: ${e.message}`);
     return null;
   }
+}
+
+// Gemini kotası dolunca / çökünce Groq'a düş (GROQ_API_KEY tanımlıysa).
+async function callGroq(text: string): Promise<string | null> {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) return null;
+  const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+  return callOpenAICompat('GROQ', 'https://api.groq.com/openai/v1', model, key, text);
 }
 
 export async function parseWithGeminiTemplate(
   text: string,
   apiKey: string,
 ): Promise<PipelineResult> {
-  const omniText = await callOmniRoute(text);
-  if (omniText !== null) return processTemplate(omniText);
+  // 1) OmniRoute gateway (OMNIROUTE_URL tanımlıysa)
+  if (process.env.OMNIROUTE_URL) {
+    const omniText = await callOpenAICompat(
+      'OMNIROUTE',
+      process.env.OMNIROUTE_URL,
+      process.env.OMNIROUTE_MODEL || 'auto',
+      process.env.OMNIROUTE_API_KEY,
+      text,
+    );
+    if (omniText !== null) return processTemplate(omniText);
+  }
 
+  // 2) Doğrudan Gemini, 3) Groq fallback
+  try {
+    return await callGeminiDirect(text, apiKey);
+  } catch (e) {
+    const groqText = await callGroq(text);
+    if (groqText !== null) return processTemplate(groqText);
+    throw e;
+  }
+}
+
+async function callGeminiDirect(text: string, apiKey: string): Promise<PipelineResult> {
   const body = {
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
     contents: [{ role: 'user', parts: [{ text }] }],
