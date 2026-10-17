@@ -15,6 +15,7 @@ import '../../../core/config/llm_config.dart';
 import '../../../core/models/city_model.dart';
 import '../../../core/models/load_model.dart';
 import '../../../core/services/ai_chat_service.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/chat_intent_service.dart';
 import '../../../core/services/city_service.dart';
 import '../../../core/services/load_service.dart';
@@ -252,6 +253,19 @@ class ChatbotScreenState extends State<ChatbotScreen> {
     setState(() => _messages.add(ChatMessage.typing()));
     _scrollToBottom();
 
+    // ─── P1 Dönüş Yükü Alarmı Kurulumu ─────────────────────────
+    if (text.contains('Dönüş Alarmı Kur:')) {
+      final route = text.split('Dönüş Alarmı Kur:').last.trim();
+      await AuthService().addReturnAlarm(route);
+      if (!mounted) return;
+      setState(() => _messages.removeWhere((m) => m.typing));
+      _botSay(
+        '🔔 $route güzergahı için Dönüş Yükü Alarmınız başarıyla kuruldu! Bu rotada yeni bir ilan girildiğinde telefonunuza anında bildirim gönderilecektir 🚛✨',
+        quickReplies: const ['Yakınımdaki yükler', 'En yeni yükler', 'İstanbul Ankara'],
+      );
+      return;
+    }
+
     if (LlmConfig().isAiEnabled) {
       try {
         final turn = await _ai.send(text);
@@ -488,6 +502,20 @@ class ChatbotScreenState extends State<ChatbotScreen> {
       _botSay(
         '🔎 Yakın güzergahlardan ${nearby.length} alternatif:',
         loads: nearby,
+      );
+    }
+
+    // ─── P1 Dönüş Yükü (Backhaul Matcher) Alarmı ─────────────────
+    final returnRoute = '${d.name} ➔ ${o.name}';
+    final hasAlarm = AuthService().hasReturnAlarm(returnRoute);
+    if (!hasAlarm) {
+      _botSay(
+        '🔄 Dönüş Yükü Alarmı: "$returnRoute" güzergahında boş dönmemek için yük alarmı kurmak ister misiniz?',
+        quickReplies: [
+          '🔔 Dönüş Alarmı Kur: $returnRoute',
+          'Tüm araçlar',
+          'En yeni yükler',
+        ],
       );
     }
   }

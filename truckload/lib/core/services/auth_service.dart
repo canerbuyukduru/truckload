@@ -89,18 +89,42 @@ class AuthService {
   static const _kPhone = 'auth_user_phone';
   static const _kJobSeeking = 'app_job_seeking';
   static const _kNotifications = 'app_notifications';
+  static const _kCarrierVerified = 'auth_carrier_verified';
+  static const _kPlateNumber = 'auth_plate_number';
+  static const _kKDocNumber = 'auth_k_doc_number';
+  static const _kSrcDocNumber = 'auth_src_doc_number';
+  static const _kCompanyTitle = 'auth_company_title';
+  static const _kTaxNumber = 'auth_tax_number';
+  static const _kTaxOffice = 'auth_tax_office';
+  static const _kReturnAlarms = 'auth_return_alarms';
 
   List<Account> _accounts = [];
   Account? _currentUser;
   String? _phone;
   bool _isJobSeeking = true;
   bool _notificationsEnabled = true;
+  bool _isCarrierVerified = false;
+  String? _plateNumber;
+  String? _kDocNumber;
+  String? _srcDocNumber;
+  String? _companyTitle;
+  String? _taxNumber;
+  String? _taxOffice;
+  List<String> _returnAlarms = [];
 
   Account? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null || (_phone != null && _phone!.isNotEmpty);
   String get currentPhoneNumber => _phone ?? _currentUser?.phone ?? '+90 506 020 62 20';
   bool get isJobSeeking => _isJobSeeking;
   bool get notificationsEnabled => _notificationsEnabled;
+  bool get isCarrierVerified => _isCarrierVerified;
+  String? get plateNumber => _plateNumber;
+  String? get kDocNumber => _kDocNumber;
+  String? get srcDocNumber => _srcDocNumber;
+  String? get companyTitle => _companyTitle;
+  String? get taxNumber => _taxNumber;
+  String? get taxOffice => _taxOffice;
+  List<String> get returnAlarms => List.unmodifiable(_returnAlarms);
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -116,7 +140,61 @@ class AuthService {
     _phone = prefs.getString(_kPhone);
     _isJobSeeking = prefs.getBool(_kJobSeeking) ?? true;
     _notificationsEnabled = prefs.getBool(_kNotifications) ?? true;
+    _isCarrierVerified = prefs.getBool(_kCarrierVerified) ?? false;
+    _plateNumber = prefs.getString(_kPlateNumber);
+    _kDocNumber = prefs.getString(_kKDocNumber);
+    _srcDocNumber = prefs.getString(_kSrcDocNumber);
+    _companyTitle = prefs.getString(_kCompanyTitle);
+    _taxNumber = prefs.getString(_kTaxNumber);
+    _taxOffice = prefs.getString(_kTaxOffice);
+    _returnAlarms = prefs.getStringList(_kReturnAlarms) ?? [];
   }
+
+  Future<void> saveCarrierVerification({
+    required String plate,
+    required String kDoc,
+    required String srcDoc,
+  }) async {
+    _isCarrierVerified = true;
+    _plateNumber = plate.trim();
+    _kDocNumber = kDoc.trim();
+    _srcDocNumber = srcDoc.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCarrierVerified, true);
+    await prefs.setString(_kPlateNumber, _plateNumber!);
+    await prefs.setString(_kKDocNumber, _kDocNumber!);
+    await prefs.setString(_kSrcDocNumber, _srcDocNumber!);
+  }
+
+  Future<void> saveShipperVerification({
+    required String companyTitle,
+    required String taxNumber,
+    required String taxOffice,
+  }) async {
+    _companyTitle = companyTitle.trim();
+    _taxNumber = taxNumber.trim();
+    _taxOffice = taxOffice.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kCompanyTitle, _companyTitle!);
+    await prefs.setString(_kTaxNumber, _taxNumber!);
+    await prefs.setString(_kTaxOffice, _taxOffice!);
+  }
+
+  Future<bool> addReturnAlarm(String route) async {
+    if (_returnAlarms.contains(route)) return false;
+    _returnAlarms.add(route);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kReturnAlarms, _returnAlarms);
+    return true;
+  }
+
+  Future<void> removeReturnAlarm(String route) async {
+    _returnAlarms.remove(route);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kReturnAlarms, _returnAlarms);
+  }
+
+  bool hasReturnAlarm(String route) => _returnAlarms.contains(route);
 
   Future<void> setJobSeeking(bool val) async {
     _isJobSeeking = val;
@@ -159,8 +237,24 @@ class AuthService {
       await _persistAccounts();
     }
     _phone = null;
+    _isCarrierVerified = false;
+    _plateNumber = null;
+    _kDocNumber = null;
+    _srcDocNumber = null;
+    _companyTitle = null;
+    _taxNumber = null;
+    _taxOffice = null;
+    _returnAlarms.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kPhone);
+    await prefs.remove(_kCarrierVerified);
+    await prefs.remove(_kPlateNumber);
+    await prefs.remove(_kKDocNumber);
+    await prefs.remove(_kSrcDocNumber);
+    await prefs.remove(_kCompanyTitle);
+    await prefs.remove(_kTaxNumber);
+    await prefs.remove(_kTaxOffice);
+    await prefs.remove(_kReturnAlarms);
     await logout();
   }
 

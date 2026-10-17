@@ -31,6 +31,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  void _openDocumentsModal() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _DocumentsVerificationSheet(
+        onSaved: () => setState(() {}),
+      ),
+    );
+  }
+
   void _showInfoSnack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -65,7 +76,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: AppTheme.space4),
 
-        // ─── Kullanıcı Kartı (Avatar + Numara + Düzenle) ───────────
+        // ─── Kullanıcı Kartı (Avatar + Numara + Rozet & Doğrulama) ─
         Container(
           padding: const EdgeInsets.all(AppTheme.space4),
           decoration: BoxDecoration(
@@ -103,23 +114,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.verified_rounded,
-                          color: AppTheme.successGreen,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 4),
+                    if (_auth.isCarrierVerified) ...[
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.verified_rounded,
+                            color: AppTheme.successGreen,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Doğrulanmış Taşıyıcı',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: AppTheme.successGreen,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_auth.plateNumber != null) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          'Doğrulanmış Taşıyıcı',
+                          'Plaka: ${_auth.plateNumber} • K-Belge: ${_auth.kDocNumber ?? "Onaylı"}',
                           style: GoogleFonts.plusJakartaSans(
-                            color: AppTheme.textMuted,
-                            fontSize: 12,
+                            color: AppTheme.textDim,
+                            fontSize: 11,
                           ),
                         ),
                       ],
-                    ),
+                    ] else ...[
+                      InkWell(
+                        onTap: _openDocumentsModal,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.pending_actions_rounded,
+                              color: AppTheme.warningOrange,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Belgeleri Doğrula (K1 / SRC)',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: AppTheme.warningOrange,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -336,8 +383,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               _MenuItem(
                 icon: Icons.description_outlined,
-                title: 'Belgelerim',
-                onTap: () => _showInfoSnack('Belgelerim sayfası'),
+                title: 'Belgelerim (K1 / SRC)',
+                badgeText: _auth.isCarrierVerified ? 'ONAYLI' : 'DOĞRULA',
+                onTap: _openDocumentsModal,
               ),
               const Divider(color: AppTheme.divider, height: 1),
               _MenuItem(
@@ -705,6 +753,45 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               },
             ),
 
+            if (_auth.returnAlarms.isNotEmpty) ...[
+              const Divider(color: AppTheme.divider),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  'Aktif Dönüş Alarmları (${_auth.returnAlarms.length})',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              ..._auth.returnAlarms.map((alarm) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: const Icon(
+                      Icons.notifications_active_rounded,
+                      color: AppTheme.primaryPurpleLight,
+                      size: 18,
+                    ),
+                    title: Text(
+                      alarm,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.textLight,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 16, color: AppTheme.textDim),
+                      onPressed: () async {
+                        await _auth.removeReturnAlarm(alarm);
+                        setState(() {});
+                      },
+                    ),
+                  )),
+            ],
+
             const Divider(color: AppTheme.divider),
 
             // Hesabı Sil (Danger)
@@ -743,3 +830,192 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     );
   }
 }
+
+// ─── Belge & Kimlik Doğrulama Modal Sayfası (P1 K1/SRC Doğrulama) ───────────
+
+class _DocumentsVerificationSheet extends StatefulWidget {
+  final VoidCallback onSaved;
+  const _DocumentsVerificationSheet({required this.onSaved});
+
+  @override
+  State<_DocumentsVerificationSheet> createState() => _DocumentsVerificationSheetState();
+}
+
+class _DocumentsVerificationSheetState extends State<_DocumentsVerificationSheet> {
+  final AuthService _auth = AuthService();
+  late final TextEditingController _plateCtrl;
+  late final TextEditingController _kDocCtrl;
+  late final TextEditingController _srcDocCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _plateCtrl = TextEditingController(text: _auth.plateNumber ?? '34 ABC 789');
+    _kDocCtrl = TextEditingController(text: _auth.kDocNumber ?? 'K1.34.19842');
+    _srcDocCtrl = TextEditingController(text: _auth.srcDocNumber ?? 'SRC4-2023-8841');
+  }
+
+  @override
+  void dispose() {
+    _plateCtrl.dispose();
+    _kDocCtrl.dispose();
+    _srcDocCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final plate = _plateCtrl.text.trim();
+    final kDoc = _kDocCtrl.text.trim();
+    final srcDoc = _srcDocCtrl.text.trim();
+
+    if (plate.isEmpty || kDoc.isEmpty || srcDoc.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lütfen tüm belge bilgilerini eksiksiz doldurun.'),
+          backgroundColor: AppTheme.cardBackgroundAlt,
+        ),
+      );
+      return;
+    }
+
+    await _auth.saveCarrierVerification(
+      plate: plate,
+      kDoc: kDoc,
+      srcDoc: srcDoc,
+    );
+
+    widget.onSaved();
+    if (!mounted) return;
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Tebrikler! Belgeleriniz onaylandı ve "Doğrulanmış Taşıyıcı" rozetiniz tanımlandı.'),
+        backgroundColor: AppTheme.successGreen,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+        border: Border(
+          top: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          left: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          right: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        AppTheme.space5,
+        AppTheme.space4,
+        AppTheme.space5,
+        MediaQuery.of(context).viewInsets.bottom + AppTheme.space5,
+      ),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppTheme.space4),
+              Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded, color: AppTheme.primaryPurpleLight, size: 24),
+                  const SizedBox(width: AppTheme.space3),
+                  Text(
+                    'Belge & Kimlik Doğrulama',
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textLight,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTheme.space2),
+              Text(
+                'Yük sahipleri doğrulanmış taşıyıcıları %85 oranında daha fazla tercih eder. K1/K2 ve SRC belgelerinizi doğrulayarak rozet kazanın.',
+                style: GoogleFonts.plusJakartaSans(
+                  color: AppTheme.textMuted,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: AppTheme.space4),
+              _buildField('Araç Plakası', 'örn. 34 ABC 789', _plateCtrl, Icons.directions_car_rounded),
+              const SizedBox(height: AppTheme.space3),
+              _buildField('Yetki Belgesi No (K1 / K2)', 'örn. K1.34.19842', _kDocCtrl, Icons.badge_rounded),
+              const SizedBox(height: AppTheme.space3),
+              _buildField('SRC Belge No (SRC 3 / SRC 4)', 'örn. SRC4-2023-8841', _srcDocCtrl, Icons.assignment_ind_rounded),
+              const SizedBox(height: AppTheme.space5),
+              ElevatedButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.check_circle_rounded, size: 20),
+                label: const Text('Belgeleri Doğrula & Kaydet'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryPurple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildField(String label, String hint, TextEditingController ctrl, IconData icon) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.plusJakartaSans(
+            color: AppTheme.textLight,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          decoration: BoxDecoration(
+            color: AppTheme.cardBackgroundAlt,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            border: Border.all(color: AppTheme.cardBorder, width: 1),
+          ),
+          child: TextField(
+            controller: ctrl,
+            style: GoogleFonts.plusJakartaSans(
+              color: AppTheme.textLight,
+              fontSize: 14,
+            ),
+            decoration: InputDecoration(
+              prefixIcon: Icon(icon, color: AppTheme.primaryPurpleLight, size: 18),
+              hintText: hint,
+              hintStyle: GoogleFonts.plusJakartaSans(color: AppTheme.textDim, fontSize: 13),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+

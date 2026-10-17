@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/sms_protection_service.dart';
 import '../../../core/services/user_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../driver/presentation/driver_main_shell.dart';
@@ -66,7 +67,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     });
   }
 
-  void _sendCode() {
+  Future<void> _sendCode() async {
     final raw = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
     if (raw.length < 10) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -87,36 +88,81 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
       return;
     }
 
+    // ─── SMS Bombing & Maliyet Koruması Kontrolü ─────────────────────
+    final protection = await SmsProtectionService().canSendSms(_phoneCtrl.text);
+    if (!protection.allowed) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.cardBackground,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            side: const BorderSide(color: AppTheme.errorRed, width: 1.2),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.shield_outlined, color: AppTheme.errorRed, size: 22),
+              const SizedBox(width: AppTheme.space2),
+              Text(
+                'SMS Güvenlik Limiti',
+                style: GoogleFonts.outfit(
+                  color: AppTheme.textLight,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            protection.errorMessage ?? 'SMS gönderim limitine ulaşıldı.',
+            style: GoogleFonts.plusJakartaSans(
+              color: AppTheme.textMuted,
+              fontSize: 14,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Anladım'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     setState(() {
       _isLoading = true;
     });
 
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _isOtpSent = true;
-        _otpCtrl.text = '123456'; // Hızlı demo deneyimi için otomatik hazır kod
-      });
-      _startTimer();
-      _otpFocus.requestFocus();
+    await Future.delayed(const Duration(milliseconds: 600));
+    await SmsProtectionService().recordSmsSent(_phoneCtrl.text);
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.sms_rounded, color: AppTheme.textLight, size: 20),
-              const SizedBox(width: AppTheme.space3),
-              const Expanded(
-                child: Text('SMS Gönderildi! Demo Kodunuz: 123456'),
-              ),
-            ],
-          ),
-          backgroundColor: AppTheme.primaryPurpleDark,
-          duration: const Duration(seconds: 4),
-        ),
-      );
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _isOtpSent = true;
+      _otpCtrl.text = '123456'; // Hızlı demo deneyimi için otomatik hazır kod
     });
+    _startTimer();
+    _otpFocus.requestFocus();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.sms_rounded, color: AppTheme.textLight, size: 20),
+            const SizedBox(width: AppTheme.space3),
+            const Expanded(
+              child: Text('SMS Gönderildi! Demo Kodunuz: 123456'),
+            ),
+          ],
+        ),
+        backgroundColor: AppTheme.primaryPurpleDark,
+        duration: const Duration(seconds: 4),
+      ),
+    );
   }
 
   Future<void> _verifyOtp() async {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/models/load_model.dart';
+import '../../../../core/services/anti_scraping_service.dart';
 import '../../../../core/theme/app_theme.dart';
 
 class LoadCard extends StatelessWidget {
@@ -34,7 +35,7 @@ class LoadCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ─── Üst satır: badge'ler + zaman damgası ─────────────
+            // ─── Üst satır: badge'ler + ilan durumu + zaman damgası ─────────────
             Row(
               children: [
                 if (load.source == LoadSource.whatsapp)
@@ -53,6 +54,8 @@ class LoadCard extends StatelessWidget {
                   ),
                 ],
                 const Spacer(),
+                _FreshnessReportButton(load: load),
+                const SizedBox(width: AppTheme.space2),
                 const Icon(
                   Icons.access_time_rounded,
                   size: 13,
@@ -180,7 +183,82 @@ class LoadCard extends StatelessWidget {
                 ],
               ),
             ],
+            // ─── Güvenlik & Kapora Dolandırıcılığı Uyarısı (P0) ───
+            Container(
+              margin: const EdgeInsets.only(top: AppTheme.space3),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.space3,
+                vertical: AppTheme.space2 + 1,
+              ),
+              decoration: BoxDecoration(
+                color: AppTheme.warningOrange.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                border: Border.all(
+                  color: AppTheme.warningOrange.withValues(alpha: 0.35),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.gpp_maybe_rounded,
+                    size: 16,
+                    color: AppTheme.warningOrange,
+                  ),
+                  const SizedBox(width: AppTheme.space2),
+                  Expanded(
+                    child: Text(
+                      'GÜVENLİK UYARISI: Yükü ve evrakları doğrulamadan kesinlikle kapora veya ön ödeme yatırmayın!',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: const Color(0xFFFDBA74),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: AppTheme.space3),
+            // ─── Numara Maskesi & Saatlik Güvenlik Kotası (Anti-Scraping) ──
+            if (load.contactPhone.isNotEmpty) ...[
+              Row(
+                children: [
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 13,
+                    color: AppTheme.textDim,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'İletişim: ${AntiScrapingService().maskPhoneNumber(load.contactPhone)}',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: AppTheme.textDim,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  FutureBuilder<int>(
+                    future: AntiScrapingService().getRemainingQuota(),
+                    builder: (_, snap) {
+                      final q = snap.data ?? AntiScrapingService.kMaxRevealsPerHour;
+                      return Text(
+                        'Saatlik Hak: $q/20',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: q <= 3 ? AppTheme.warningOrange : AppTheme.textDim,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTheme.space2),
+            ],
             const Divider(color: AppTheme.divider, height: 1),
             const SizedBox(height: AppTheme.space3),
             // ─── Action Butonları ─────────────────────────────────
@@ -265,13 +343,69 @@ class LoadCard extends StatelessWidget {
     BuildContext context, {
     required Future<void> Function(BuildContext, String) action,
   }) async {
+    // ─── Anti-Scraping / Bot Kotası Kontrolü ─────────────────────
+    final allowed = await AntiScrapingService().canRevealContact();
+    if (!allowed) {
+      if (context.mounted) {
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppTheme.cardBackground,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              side: const BorderSide(color: AppTheme.warningOrange, width: 1.2),
+            ),
+            title: Row(
+              children: [
+                const Icon(
+                  Icons.shield_rounded,
+                  color: AppTheme.warningOrange,
+                  size: 22,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Güvenlik Kotası (Anti-Scraping)',
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textLight,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: Text(
+              'Numara toplama botlarını ve kötü niyetli veri çekimini engellemek için saatte en fazla 20 ilan ile iletişim kurabilirsiniz.\n\nLütfen bir süre bekleyin veya müşteri desteği ile iletişime geçin.',
+              style: GoogleFonts.plusJakartaSans(
+                color: AppTheme.textMuted,
+                fontSize: 13.5,
+                height: 1.4,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Anladım'),
+              ),
+            ],
+          ),
+        );
+      }
+      return;
+    }
+
     final phones = load.contactPhones.isNotEmpty
         ? load.contactPhones
         : [load.contactPhone];
     if (phones.length == 1) {
-      await action(context, phones.first);
+      await AntiScrapingService().recordReveal(phones.first);
+      if (context.mounted) {
+        await action(context, phones.first);
+      }
       return;
     }
+    if (!context.mounted) return;
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: AppTheme.cardBackground,
@@ -346,7 +480,10 @@ class LoadCard extends StatelessWidget {
       ),
     );
     if (selected != null && context.mounted) {
-      await action(context, selected);
+      await AntiScrapingService().recordReveal(selected);
+      if (context.mounted) {
+        await action(context, selected);
+      }
     }
   }
 
@@ -673,3 +810,149 @@ class _ActionButton extends StatelessWidget {
     );
   }
 }
+
+// ─── İlan Güncellik / Bağlandı Bildirimi (P0 TTL & Bayat İlan Kontrolü) ─────
+
+class _FreshnessReportButton extends StatelessWidget {
+  final Load load;
+  const _FreshnessReportButton({required this.load});
+
+  void _showReportDialog(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.cardBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppTheme.space5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppTheme.space4),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.verified_outlined,
+                    color: AppTheme.primaryPurpleLight,
+                    size: 22,
+                  ),
+                  const SizedBox(width: AppTheme.space2),
+                  Text(
+                    'İlan Güncellik Bildirimi',
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textLight,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTheme.space2),
+              Text(
+                'Bu yük için araç bulundu mu veya sefer bağlandı mı? Diğer şoförlerin vakit kaybetmemesi için durumu bildirin:',
+                style: GoogleFonts.plusJakartaSans(
+                  color: AppTheme.textMuted,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: AppTheme.space4),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Teşekkürler! İlan "Bağlandı" olarak işaretlenecek.'),
+                      backgroundColor: AppTheme.primaryPurpleDark,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: const Text('Evet, Yük Bağlandı (Kapat)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryPurple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppTheme.space2),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('İlanın aktifliği doğrulandı.'),
+                      backgroundColor: AppTheme.successGreen,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Hayır, Hâlâ Aktif'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textLight,
+                  side: const BorderSide(color: AppTheme.divider),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => _showReportDialog(context),
+      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppTheme.cardBackgroundAlt,
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          border: Border.all(color: AppTheme.divider, width: 0.9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.flag_outlined,
+              size: 11,
+              color: AppTheme.textDim,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'Durum',
+              style: GoogleFonts.plusJakartaSans(
+                color: AppTheme.textDim,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

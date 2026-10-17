@@ -39,6 +39,8 @@ truckload/pubspec.lock.bak
 
 # Flutter generated
 truckload/lib/generated_plugin_registrant.dart
+*.apk
+YukBul.apk
 
 # ─── Android ──────────────────────────────────────────────────────────────
 truckload/android/.gradle/
