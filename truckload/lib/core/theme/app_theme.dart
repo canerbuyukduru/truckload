@@ -1,74 +1,88 @@
 // lib/core/theme/app_theme.dart
 //
-// Modern dark theme — Teal/Orange, Inter font, flat design.
-//
-// ui-ux-pro-max rehberinin önerisi:
-// - Style: Flat Design (no gradient, no heavy shadow, 150-200ms transitions)
-// - Palette: Teal #0D9488 primary + Orange #EA580C accent + Inter font
-// - Dark-mode adapted: parlaklık arttırıldı, teal yerine #2DD4BF, kontrast 4.5:1+
-//
-// NOT: Değişken isimleri geçmişte "primaryYellow", "accentIndigo" olarak
-// bırakıldı (136 referans var — rename refactor ayrı iş). İsimler legacy
-// ama değerler modern Teal/Orange paletidir.
+// Modern, profesyonel lojistik teması:
+// - Palet: Derin Lacivert (Navy), Saf Beyaz, Ölçülü Turkuaz & Zümrüt Yeşili
+// - Tipografi: Başlıklar & Metrikler için Outfit, Gövde & Arayüz için Plus Jakarta Sans
+// - Tasarım Dili: Yüksek kontrastlı, göz yormayan, ergonomik mobil arayüz
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  // ─── Yüzey katmanları (dark, deniz-slate tonları) ───────────────────────
-  static const Color bgDeep = Color(0xFF0A0E13);          // En arka — amoled benzeri
-  static const Color bgSurface = Color(0xFF0F1420);       // Scaffold
-  static const Color cardBackground = Color(0xFF171D2C);  // Elevation 1 — kart, input
-  static const Color cardBackgroundAlt = Color(0xFF212838); // Elevation 2 — chip, seçili
-  static const Color divider = Color(0xFF2A3348);         // İnce border
+  // ─── Derin Siyah & Mor Yüzey Katmanları ─────────────────────────────────────
+  static const Color bgDeep = Color(0xFF07030C);          // En arka — simsiyah gece
+  static const Color bgSurface = Color(0xFF0F071D);       // Ana zemin — derin gece moru
+  static const Color cardBackground = Color(0xFF160C27);  // Yükseltilmiş kart ve panel
+  static const Color cardBackgroundAlt = Color(0xFF22113D); // Çip, arama ve seçili ögeler
+  static const Color divider = Color(0xFF2B164C);         // İnce, zarif mor hat
+  static const Color cardBorder = Color(0xFF3D1F6B);      // Vurgulu kart kenarlığı
 
-  // ─── Brand (Teal — modern lojistik; eski amber yerine) ──────────────────
-  static const Color primaryYellow = Color(0xFF2DD4BF);   // Bright teal, dark bg'de parlak
-  static const Color primaryBlack = Color(0xFF001A17);    // Teal üstüne dark text
+  // ─── Canlı Mor & Lavanta Vurgu Renkleri ────────────────────────────────────
+  // NOT: Mevcut kod tabanındaki referansların uyumluluğu için primaryYellow
+  // ve accentIndigo isimleri korunarak neon mor & lavantaya uyarlandı.
+  static const Color primaryPurple = Color(0xFF8A2BE2);   // Elektrik Mor (Primary Accent)
+  static const Color primaryPurpleLight = Color(0xFFA855F7); // Canlı Ametist Moru
+  static const Color primaryPurpleDark = Color(0xFF6D28D9);  // Derin Mor
+  static const Color primaryYellow = Color(0xFF8A2BE2);   // Uyumluluk için mor
+  static const Color primaryBlack = Color(0xFFFFFFFF);    // Mor üstü beyaz metin
+  static const Color accentIndigo = Color(0xFFA855F7);    // İkincil Mor-Lavanta (CTA)
+  static const Color accentTurquoise = Color(0xFFC084FC); // Glow & parıltı moru
 
-  // ─── Accent (Orange — CTA, "ara" butonu) ────────────────────────────────
-  static const Color accentIndigo = Color(0xFFFB7A3C);    // Vivid orange
+  // ─── Semantik ve Lojistik Durum Renkleri ─────────────────────────────────
+  static const Color nearbyBlue = Color(0xFF38BDF8);      // "Yakın rota" gök mavisi
+  static const Color successGreen = Color(0xFF10B981);    // Zümrüt yeşili (onay, fiyat, aktif)
+  static const Color whatsappGreen = Color(0xFF25D366);   // Resmi WhatsApp yeşili
+  static const Color errorRed = Color(0xFFEF4444);        // Hata & iptal kırmızısı
+  static const Color warningOrange = Color(0xFFF59E0B);   // Uyarı kehribarı
 
-  // ─── Semantik renkler ───────────────────────────────────────────────────
-  static const Color nearbyBlue = Color(0xFF60A5FA);      // "yakın" rota mavisi
-  static const Color successGreen = Color(0xFF10B981);    // Emerald — eklendi
-  static const Color whatsappGreen = Color(0xFF25D366);   // WA brand lock
-  static const Color errorRed = Color(0xFFF87171);        // Dark-uyumlu kırmızı
-  static const Color warningOrange = Color(0xFFFBBF24);   // Amber warning
+  // ─── Metin Katmanları (WCAG AAA / AA Yüksek Kontrast) ───────────────────
+  static const Color textLight = Color(0xFFFFFFFF);       // Parlak saf beyaz
+  static const Color textMuted = Color(0xFFC4B5FD);       // İkincil bilgi (Açık Lavanta)
+  static const Color textDim = Color(0xFF8B7AA8);         // Pasif / zaman damgası
+  static const Color textDark = Color(0xFF0F071D);        // Açık kart içi koyu metin
 
-  // ─── Metin katmanları (contrast 4.5:1+) ─────────────────────────────────
-  static const Color textLight = Color(0xFFF1F5F9);
-  static const Color textMuted = Color(0xFF94A3B8);
-  static const Color textDim = Color(0xFF64748B);
-
-  // Eski uyumluluk
-  static const Color textDark = primaryBlack;
-
-  // ─── Gradientlar (flat design yönünde, çok hafif) ───────────────────────
-  // Legacy; mümkünse düz renk kullan. Buttona uygulanırsa "subtle" olacak.
+  // ─── Akıcı Gradyanlar ───────────────────────────────────────────────────
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF2DD4BF), Color(0xFF14B8A6)],
+    colors: [Color(0xFF8B5CF6), Color(0xFF6D28D9)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const LinearGradient purplePillGradient = LinearGradient(
+    colors: [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+  );
+
+  static const LinearGradient navyCardGradient = LinearGradient(
+    colors: [Color(0xFF1B0E33), Color(0xFF120822)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient bgGradient = LinearGradient(
-    colors: [Color(0xFF0A0E13), Color(0xFF0F1420)],
+    colors: [Color(0xFF1B0A33), Color(0xFF0E061B), Color(0xFF07030C)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
 
-  // Flat design: 150-200ms geçişler
+  static const LinearGradient emeraldGradient = LinearGradient(
+    colors: [Color(0xFF10B981), Color(0xFF059669)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  // ─── Geçiş Süreleri ─────────────────────────────────────────────────────
   static const Duration motionFast = Duration(milliseconds: 150);
   static const Duration motionBase = Duration(milliseconds: 200);
 
-  // Radius ölçeği (mobile modern)
+  // ─── Kenar Yuvarlama Ölçeği ─────────────────────────────────────────────
   static const double radiusSm = 10;
   static const double radiusMd = 12;
   static const double radiusLg = 16;
   static const double radiusXl = 20;
 
-  // Spacing ölçeği (8 pt grid)
+  // ─── Boşluk Ölçeği (8 pt ergonomik ızgara) ──────────────────────────────
   static const double space1 = 4;
   static const double space2 = 8;
   static const double space3 = 12;
@@ -78,48 +92,80 @@ class AppTheme {
   static const double space8 = 32;
   static const double space10 = 40;
 
-  // ─── ThemeData ──────────────────────────────────────────────────────────
+  // ─── Tema Tanımı ────────────────────────────────────────────────────────
   static ThemeData get lightTheme {
-    // Base Material textTheme + Inter uygulaması
-    const base = TextTheme(
-      headlineLarge: TextStyle(
+    final textTheme = TextTheme(
+      headlineLarge: GoogleFonts.outfit(
         color: textLight,
-        fontSize: 30,
+        fontSize: 32,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.5,
         height: 1.2,
       ),
-      headlineMedium: TextStyle(
+      headlineMedium: GoogleFonts.outfit(
         color: textLight,
-        fontSize: 22,
+        fontSize: 24,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+        height: 1.25,
+      ),
+      headlineSmall: GoogleFonts.outfit(
+        color: textLight,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
         height: 1.3,
       ),
-      titleLarge: TextStyle(
+      titleLarge: GoogleFonts.outfit(
         color: textLight,
         fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.1,
         height: 1.35,
       ),
-      titleMedium: TextStyle(
+      titleMedium: GoogleFonts.plusJakartaSans(
         color: textLight,
         fontSize: 16,
         fontWeight: FontWeight.w600,
         height: 1.4,
       ),
-      bodyLarge: TextStyle(color: textLight, fontSize: 15, height: 1.5),
-      bodyMedium: TextStyle(color: textMuted, fontSize: 13, height: 1.5),
-      labelLarge: TextStyle(
+      titleSmall: GoogleFonts.plusJakartaSans(
+        color: textLight,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+      ),
+      bodyLarge: GoogleFonts.plusJakartaSans(
+        color: textLight,
+        fontSize: 15,
+        height: 1.5,
+      ),
+      bodyMedium: GoogleFonts.plusJakartaSans(
+        color: textMuted,
+        fontSize: 13,
+        height: 1.5,
+      ),
+      bodySmall: GoogleFonts.plusJakartaSans(
+        color: textDim,
+        fontSize: 12,
+        height: 1.4,
+      ),
+      labelLarge: GoogleFonts.plusJakartaSans(
         color: primaryBlack,
         fontSize: 15,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.1,
       ),
-    );
-
-    final textTheme = GoogleFonts.interTextTheme(base).apply(
-      bodyColor: textLight,
-      displayColor: textLight,
+      labelMedium: GoogleFonts.plusJakartaSans(
+        color: textMuted,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+      labelSmall: GoogleFonts.plusJakartaSans(
+        color: textDim,
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+      ),
     );
 
     return ThemeData(
@@ -142,7 +188,7 @@ class AppTheme {
         onSurfaceVariant: textMuted,
         outline: divider,
         error: errorRed,
-        onError: primaryBlack,
+        onError: textLight,
       ),
 
       appBarTheme: AppBarTheme(
@@ -151,11 +197,11 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: true,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: GoogleFonts.outfit(
           color: textLight,
-          fontSize: 17,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.2,
+          letterSpacing: 0.1,
         ),
         iconTheme: const IconThemeData(color: textLight, size: 22),
       ),
@@ -163,10 +209,10 @@ class AppTheme {
       cardTheme: CardThemeData(
         color: cardBackground,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(horizontal: space4, vertical: space1 + 2),
+        margin: const EdgeInsets.symmetric(horizontal: space4, vertical: space2),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusLg),
-          side: const BorderSide(color: divider, width: 1),
+          side: const BorderSide(color: divider, width: 1.2),
         ),
         clipBehavior: Clip.antiAlias,
       ),
@@ -178,10 +224,10 @@ class AppTheme {
           disabledBackgroundColor: cardBackgroundAlt,
           disabledForegroundColor: textDim,
           minimumSize: const Size(double.infinity, 52),
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 15,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
+            letterSpacing: 0.1,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusMd),
@@ -195,11 +241,11 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: textLight,
           minimumSize: const Size(double.infinity, 52),
-          side: const BorderSide(color: divider, width: 1),
+          side: const BorderSide(color: divider, width: 1.2),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusMd),
           ),
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -210,9 +256,9 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: accentIndigo,
-          foregroundColor: primaryBlack,
+          foregroundColor: textLight,
           minimumSize: const Size(double.infinity, 52),
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 15,
             fontWeight: FontWeight.w700,
           ),
@@ -226,7 +272,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: primaryYellow,
-          textStyle: GoogleFonts.inter(
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -248,27 +294,27 @@ class AppTheme {
 
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: cardBackground,
-        hintStyle: GoogleFonts.inter(color: textDim, fontSize: 15),
-        labelStyle: GoogleFonts.inter(color: textMuted, fontSize: 14),
-        floatingLabelStyle: GoogleFonts.inter(
+        fillColor: cardBackgroundAlt,
+        hintStyle: GoogleFonts.plusJakartaSans(color: textDim, fontSize: 15),
+        labelStyle: GoogleFonts.plusJakartaSans(color: textMuted, fontSize: 14),
+        floatingLabelStyle: GoogleFonts.plusJakartaSans(
           color: primaryYellow,
           fontSize: 13,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
         prefixIconColor: textMuted,
         suffixIconColor: textMuted,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(color: divider),
+          borderSide: const BorderSide(color: divider, width: 1.2),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(color: divider),
+          borderSide: const BorderSide(color: divider, width: 1.2),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(color: primaryYellow, width: 1.5),
+          borderSide: const BorderSide(color: primaryYellow, width: 1.6),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusMd),
@@ -276,9 +322,9 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(color: errorRed, width: 1.5),
+          borderSide: const BorderSide(color: errorRed, width: 1.6),
         ),
-        errorStyle: GoogleFonts.inter(
+        errorStyle: GoogleFonts.plusJakartaSans(
           color: errorRed,
           fontSize: 12,
           fontWeight: FontWeight.w500,
@@ -291,16 +337,18 @@ class AppTheme {
 
       snackBarTheme: SnackBarThemeData(
         backgroundColor: cardBackgroundAlt,
-        contentTextStyle: GoogleFonts.inter(
+        contentTextStyle: GoogleFonts.plusJakartaSans(
           color: textLight,
           fontSize: 14,
+          fontWeight: FontWeight.w500,
         ),
         actionTextColor: primaryYellow,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusMd),
+          side: const BorderSide(color: divider, width: 1),
         ),
-        elevation: 0,
+        elevation: 4,
       ),
 
       dividerTheme: const DividerThemeData(
@@ -311,31 +359,31 @@ class AppTheme {
 
       chipTheme: ChipThemeData(
         backgroundColor: cardBackgroundAlt,
-        selectedColor: primaryYellow,
-        secondarySelectedColor: primaryYellow,
-        side: BorderSide.none,
-        labelStyle: GoogleFonts.inter(
+        selectedColor: primaryYellow.withValues(alpha: 0.18),
+        secondarySelectedColor: primaryYellow.withValues(alpha: 0.18),
+        side: const BorderSide(color: divider, width: 1),
+        labelStyle: GoogleFonts.plusJakartaSans(
           color: textLight,
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        secondaryLabelStyle: GoogleFonts.inter(
-          color: primaryBlack,
+        secondaryLabelStyle: GoogleFonts.plusJakartaSans(
+          color: primaryYellow,
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: space3, vertical: space1 + 2),
+        padding: const EdgeInsets.symmetric(horizontal: space3, vertical: space1),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusXl + 4),
+          borderRadius: BorderRadius.circular(radiusXl),
         ),
       ),
 
-      bottomSheetTheme: BottomSheetThemeData(
+      bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: cardBackground,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         dragHandleColor: divider,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(radiusXl)),
         ),
       ),
@@ -343,17 +391,17 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: cardBackground,
         surfaceTintColor: Colors.transparent,
-        elevation: 0,
+        elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusLg),
-          side: const BorderSide(color: divider, width: 1),
+          side: const BorderSide(color: divider, width: 1.2),
         ),
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: GoogleFonts.outfit(
           color: textLight,
-          fontSize: 18,
+          fontSize: 19,
           fontWeight: FontWeight.w700,
         ),
-        contentTextStyle: GoogleFonts.inter(
+        contentTextStyle: GoogleFonts.plusJakartaSans(
           color: textMuted,
           fontSize: 14,
           height: 1.5,
@@ -377,7 +425,7 @@ class AppTheme {
       ),
 
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: cardBackground,
+        backgroundColor: bgDeep,
         selectedItemColor: primaryYellow,
         unselectedItemColor: textMuted,
         type: BottomNavigationBarType.fixed,
@@ -385,12 +433,12 @@ class AppTheme {
       ),
 
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: accentIndigo,
+        backgroundColor: primaryYellow,
         foregroundColor: primaryBlack,
-        elevation: 0,
-        focusElevation: 0,
-        hoverElevation: 0,
-        highlightElevation: 0,
+        elevation: 4,
+        focusElevation: 4,
+        hoverElevation: 6,
+        highlightElevation: 2,
       ),
     );
   }

@@ -1,7 +1,7 @@
 // lib/core/models/load_model.dart
 // Yük ilanı için model sınıfı
 
-enum VehicleType { tir, kamyon, kamyonet, cekici, diger }
+enum VehicleType { tir, kamyon, kamyonet, kirkayak, minivan, panelvan, frigo, cekici, diger }
 
 enum BodyType { kapali, acik, damper, frigo, tenteli, lowbed, sal, diger }
 
@@ -115,6 +115,14 @@ class Load {
         return 'Kamyon';
       case VehicleType.kamyonet:
         return 'Kamyonet';
+      case VehicleType.kirkayak:
+        return 'Kırkayak';
+      case VehicleType.minivan:
+        return 'Minivan';
+      case VehicleType.panelvan:
+        return 'Panelvan';
+      case VehicleType.frigo:
+        return 'Frigo';
       case VehicleType.cekici:
         return 'Çekici';
       default:
@@ -158,7 +166,16 @@ class Load {
 
   static VehicleType? _parseVehicleType(String? value) {
     if (value == null) return null;
-    return VehicleType.values.where((e) => e.name == value).firstOrNull;
+    final v = value.trim().toLowerCase();
+    if (v == 'tir' || v == 'tır') return VehicleType.tir;
+    if (v == 'kamyon') return VehicleType.kamyon;
+    if (v == 'kamyonet') return VehicleType.kamyonet;
+    if (v == 'kirkayak' || v == 'kırkayak') return VehicleType.kirkayak;
+    if (v == 'minivan') return VehicleType.minivan;
+    if (v == 'panelvan') return VehicleType.panelvan;
+    if (v == 'frigo') return VehicleType.frigo;
+    if (v == 'cekici' || v == 'çekici') return VehicleType.cekici;
+    return VehicleType.values.where((e) => e.name == v).firstOrNull;
   }
 
   static BodyType? _parseBodyType(String? value) {

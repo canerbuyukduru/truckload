@@ -86,12 +86,21 @@ class AuthService {
 
   static const _kAccounts = 'auth_accounts';
   static const _kSessionId = 'auth_session_id';
+  static const _kPhone = 'auth_user_phone';
+  static const _kJobSeeking = 'app_job_seeking';
+  static const _kNotifications = 'app_notifications';
 
   List<Account> _accounts = [];
   Account? _currentUser;
+  String? _phone;
+  bool _isJobSeeking = true;
+  bool _notificationsEnabled = true;
 
   Account? get currentUser => _currentUser;
-  bool get isLoggedIn => _currentUser != null;
+  bool get isLoggedIn => _currentUser != null || (_phone != null && _phone!.isNotEmpty);
+  String get currentPhoneNumber => _phone ?? _currentUser?.phone ?? '+90 506 020 62 20';
+  bool get isJobSeeking => _isJobSeeking;
+  bool get notificationsEnabled => _notificationsEnabled;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -104,6 +113,55 @@ class AuthService {
     if (sessionId != null) {
       _currentUser = _accounts.where((a) => a.id == sessionId).firstOrNull;
     }
+    _phone = prefs.getString(_kPhone);
+    _isJobSeeking = prefs.getBool(_kJobSeeking) ?? true;
+    _notificationsEnabled = prefs.getBool(_kNotifications) ?? true;
+  }
+
+  Future<void> setJobSeeking(bool val) async {
+    _isJobSeeking = val;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kJobSeeking, val);
+  }
+
+  Future<void> setNotificationsEnabled(bool val) async {
+    _notificationsEnabled = val;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kNotifications, val);
+  }
+
+  Future<void> loginWithPhone(String phone, {String? name}) async {
+    _phone = phone.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kPhone, _phone!);
+    final normalized = _normalize(phone);
+    var acc = _accounts.where((a) => _normalize(a.phone) == normalized).firstOrNull;
+    if (acc == null) {
+      final salt = _newSalt();
+      acc = Account(
+        id: 'u-${DateTime.now().microsecondsSinceEpoch}',
+        name: name ?? 'Kullanıcı',
+        phone: phone.trim(),
+        email: '${normalized.isNotEmpty ? normalized : "user"}@yukbul.app',
+        passwordHash: _hash('Demo123!', salt),
+        salt: salt,
+        createdAt: DateTime.now(),
+      );
+      _accounts.add(acc);
+      await _persistAccounts();
+    }
+    await _startSession(acc);
+  }
+
+  Future<void> deleteAccount() async {
+    if (_currentUser != null) {
+      _accounts.removeWhere((a) => a.id == _currentUser!.id);
+      await _persistAccounts();
+    }
+    _phone = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kPhone);
+    await logout();
   }
 
   Future<void> _persistAccounts() async {

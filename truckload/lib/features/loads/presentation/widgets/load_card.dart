@@ -1,7 +1,8 @@
 // lib/features/loads/presentation/widgets/load_card.dart
-// Modern yük kartı — dikey rota göstergesi + badge row + action footer.
+// Modern yük kartı — dikey rota göstergesi + badge row + attribute chips + action footer.
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/models/load_model.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -18,54 +19,58 @@ class LoadCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Card(
+      color: AppTheme.cardBackground,
+      margin: const EdgeInsets.symmetric(
+        horizontal: AppTheme.space4,
+        vertical: AppTheme.space2 + 2,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        side: const BorderSide(color: AppTheme.divider, width: 1.2),
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppTheme.space4,
-          AppTheme.space4,
-          AppTheme.space4,
-          AppTheme.space3,
-        ),
+        padding: const EdgeInsets.all(AppTheme.space4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ─── Üst satır: badge + süre ──────────────────────────
+            // ─── Üst satır: badge'ler + zaman damgası ─────────────
             Row(
               children: [
                 if (load.source == LoadSource.whatsapp)
-                  _StatusBadge(
-                    label: 'WhatsApp',
-                    icon: Icons.message_rounded,
+                  const _StatusBadge(
+                    label: 'WhatsApp İlanı',
+                    icon: Icons.chat_bubble_outline_rounded,
                     color: AppTheme.whatsappGreen,
                   ),
                 if (isNearby) ...[
                   if (load.source == LoadSource.whatsapp)
                     const SizedBox(width: AppTheme.space2),
-                  _StatusBadge(
-                    label: 'Yakın',
+                  const _StatusBadge(
+                    label: 'Yakın Rota',
                     icon: Icons.near_me_rounded,
                     color: AppTheme.nearbyBlue,
                   ),
                 ],
                 const Spacer(),
-                Icon(
-                  Icons.schedule_rounded,
+                const Icon(
+                  Icons.access_time_rounded,
                   size: 13,
                   color: AppTheme.textDim,
                 ),
                 const SizedBox(width: AppTheme.space1),
                 Text(
                   load.timeAgo,
-                  style: theme.textTheme.bodyMedium?.copyWith(
+                  style: GoogleFonts.plusJakartaSans(
                     color: AppTheme.textDim,
                     fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: AppTheme.space3),
-            // ─── Rota (dikey, trip-style) ─────────────────────────
+            const SizedBox(height: AppTheme.space4),
+            // ─── Rota (Dikey, Güzergah Hattı) ─────────────────────
             _RouteBlock(
               originCity: load.originCity,
               originDistrict: load.originDistrict,
@@ -73,7 +78,7 @@ class LoadCard extends StatelessWidget {
               destDistrict: load.destinationDistrict,
             ),
             const SizedBox(height: AppTheme.space4),
-            // ─── Attribute row ────────────────────────────────────
+            // ─── Attribute row (Araç, Kasa, Tonaj, Yük) ───────────
             Wrap(
               spacing: AppTheme.space2,
               runSpacing: AppTheme.space2,
@@ -82,6 +87,7 @@ class LoadCard extends StatelessWidget {
                   _AttrChip(
                     label: load.vehicleTypeLabel,
                     icon: Icons.local_shipping_rounded,
+                    highlight: true,
                   ),
                 if (load.bodyType != null)
                   _AttrChip(
@@ -92,6 +98,7 @@ class LoadCard extends StatelessWidget {
                   _AttrChip(
                     label: _formatTonnage(load.tonnage!),
                     icon: Icons.scale_rounded,
+                    accentColor: AppTheme.primaryYellow,
                   ),
                 if (load.loadType != null && load.loadType!.isNotEmpty)
                   _AttrChip(
@@ -100,19 +107,19 @@ class LoadCard extends StatelessWidget {
                   ),
               ],
             ),
-            // ─── Pickup date highlight ────────────────────────────
+            // ─── Yükleme Tarihi Vurgusu ────────────────────────────
             if (load.pickupDate != null && load.pickupDate!.isNotEmpty) ...[
               const SizedBox(height: AppTheme.space3),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppTheme.space3,
-                  vertical: AppTheme.space2,
+                  vertical: AppTheme.space2 - 1,
                 ),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryYellow.withValues(alpha: 0.1),
+                  color: AppTheme.primaryYellow.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   border: Border.all(
-                    color: AppTheme.primaryYellow.withValues(alpha: 0.3),
+                    color: AppTheme.primaryYellow.withValues(alpha: 0.25),
                     width: 1,
                   ),
                 ),
@@ -127,10 +134,10 @@ class LoadCard extends StatelessWidget {
                     const SizedBox(width: AppTheme.space2),
                     Expanded(
                       child: Text(
-                        'Yükleme ${load.pickupDate}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
+                        'Yükleme Tarihi: ${load.pickupDate}',
+                        style: GoogleFonts.plusJakartaSans(
                           color: AppTheme.primaryYellow,
-                          fontSize: 13,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -139,30 +146,33 @@ class LoadCard extends StatelessWidget {
                 ),
               ),
             ],
-            // ─── Fiyat / Ödeme ────────────────────────────────────
+            // ─── Fiyat & Ödeme Durumu ─────────────────────────────
             if (load.price != null ||
                 load.paymentType != PaymentType.belirtilmemis) ...[
               const SizedBox(height: AppTheme.space3),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (load.price != null) ...[
                     Text(
                       load.price!,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: AppTheme.primaryYellow,
+                      style: GoogleFonts.outfit(
+                        color: AppTheme.successGreen,
+                        fontSize: 19,
                         fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
                       ),
                     ),
                     const SizedBox(width: AppTheme.space2),
                   ],
                   if (load.paymentType == PaymentType.pesin)
-                    _StatusBadge(
-                      label: 'Peşin',
+                    const _StatusBadge(
+                      label: 'Peşin Ödeme',
                       icon: Icons.payments_rounded,
                       color: AppTheme.successGreen,
                     ),
                   if (load.paymentType == PaymentType.vadeli)
-                    _StatusBadge(
+                    const _StatusBadge(
                       label: 'Vadeli',
                       icon: Icons.calendar_month_rounded,
                       color: AppTheme.textMuted,
@@ -170,27 +180,26 @@ class LoadCard extends StatelessWidget {
                 ],
               ),
             ],
-            const SizedBox(height: AppTheme.space4),
-            const Divider(height: 1),
             const SizedBox(height: AppTheme.space3),
-            // ─── Action footer ────────────────────────────────────
+            const Divider(color: AppTheme.divider, height: 1),
+            const SizedBox(height: AppTheme.space3),
+            // ─── Action Butonları ─────────────────────────────────
             if (load.contactPhone.isNotEmpty) ...[
               Row(
                 children: [
                   Expanded(
-                    flex: 3,
+                    flex: 1,
                     child: _ActionButton(
-                      label: 'Ara',
-                      icon: Icons.phone_rounded,
+                      label: 'Hemen Ara',
+                      icon: Icons.phone_in_talk_rounded,
                       background: AppTheme.primaryYellow,
                       foreground: AppTheme.primaryBlack,
-                      onTap: () =>
-                          _showPhonePicker(context, action: _call),
+                      onTap: () => _showPhonePicker(context, action: _call),
                     ),
                   ),
                   const SizedBox(width: AppTheme.space2),
                   Expanded(
-                    flex: 3,
+                    flex: 1,
                     child: _ActionButton(
                       label: 'WhatsApp',
                       icon: Icons.chat_rounded,
@@ -206,10 +215,11 @@ class LoadCard extends StatelessWidget {
                 const SizedBox(height: AppTheme.space2),
                 Center(
                   child: Text(
-                    '+${load.contactPhones.length - 1} ek numara mevcut',
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    '+${load.contactPhones.length - 1} alternatif numara kayıtlı',
+                    style: GoogleFonts.plusJakartaSans(
                       color: AppTheme.textDim,
                       fontSize: 11,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
@@ -218,11 +228,12 @@ class LoadCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppTheme.space3,
-                  vertical: AppTheme.space3,
+                  vertical: AppTheme.space2 + 2,
                 ),
                 decoration: BoxDecoration(
                   color: AppTheme.cardBackgroundAlt,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(color: AppTheme.divider, width: 1),
                 ),
                 child: Row(
                   children: [
@@ -234,8 +245,8 @@ class LoadCard extends StatelessWidget {
                     const SizedBox(width: AppTheme.space2),
                     Expanded(
                       child: Text(
-                        'İletişim ilan metninde — detaylara bak.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
+                        'İletişim numarası ilan metninde yer alıyor.',
+                        style: GoogleFonts.plusJakartaSans(
                           color: AppTheme.textMuted,
                           fontSize: 12,
                         ),
@@ -263,12 +274,16 @@ class LoadCard extends StatelessWidget {
     }
     final selected = await showModalBottomSheet<String>(
       context: context,
+      backgroundColor: AppTheme.cardBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+      ),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
                 AppTheme.space5,
                 AppTheme.space4,
                 AppTheme.space5,
@@ -276,45 +291,56 @@ class LoadCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.phone_rounded,
                     color: AppTheme.primaryYellow,
                     size: 22,
                   ),
-                  SizedBox(width: AppTheme.space3),
+                  const SizedBox(width: AppTheme.space3),
                   Text(
-                    'Hangi numarayı arayalım?',
-                    style: TextStyle(
+                    'İletişim Numarasını Seçin',
+                    style: GoogleFonts.outfit(
                       color: AppTheme.textLight,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
               ),
             ),
+            const Divider(color: AppTheme.divider),
             ...phones.map(
               (p) => ListTile(
-                leading: const Icon(
-                  Icons.phone_rounded,
-                  color: AppTheme.successGreen,
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryYellow.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.phone_rounded,
+                    color: AppTheme.primaryYellow,
+                    size: 18,
+                  ),
                 ),
                 title: Text(
                   p,
-                  style: const TextStyle(
+                  style: GoogleFonts.plusJakartaSans(
                     color: AppTheme.textLight,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
                   ),
                 ),
                 trailing: const Icon(
-                  Icons.arrow_forward_rounded,
+                  Icons.arrow_forward_ios_rounded,
                   color: AppTheme.textDim,
-                  size: 18,
+                  size: 14,
                 ),
                 onTap: () => Navigator.pop(ctx, p),
               ),
             ),
-            const SizedBox(height: AppTheme.space3),
+            const SizedBox(height: AppTheme.space4),
           ],
         ),
       ),
@@ -341,7 +367,7 @@ class LoadCard extends StatelessWidget {
     final digits = phone.replaceAll(RegExp(r'\D'), '');
     final formatted = digits.startsWith('90') ? digits : '90$digits';
     final message = Uri.encodeComponent(
-      'Merhaba, ${load.originCity} - ${load.destinationCity} ilanınız için arıyorum.',
+      'Merhaba, ${load.originCity} - ${load.destinationCity} yük ilanınız için yazıyorum.',
     );
     final uri = Uri.parse('https://wa.me/$formatted?text=$message');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
@@ -360,7 +386,7 @@ class LoadCard extends StatelessWidget {
   }
 }
 
-// ─── Dikey rota göstergesi ──────────────────────────────────────────────
+// ─── Dikey Güzergah Göstergesi ──────────────────────────────────────────
 
 class _RouteBlock extends StatelessWidget {
   final String originCity;
@@ -377,80 +403,118 @@ class _RouteBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Sol dikey timeline
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryYellow,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppTheme.primaryYellow.withValues(alpha: 0.3),
-                  width: 3,
+        // Sol dikey güzergah çizgisi & noktaları
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Kalkış noktası (Turkuaz glow)
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryYellow,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.primaryYellow.withValues(alpha: 0.4),
+                      blurRadius: 6,
+                    ),
+                  ],
                 ),
               ),
-            ),
-            Container(
-              width: 2,
-              height: 28,
-              color: AppTheme.divider,
-            ),
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: AppTheme.accentIndigo,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppTheme.accentIndigo.withValues(alpha: 0.3),
-                  width: 3,
+              // Bağlantı hattı
+              Container(
+                width: 2,
+                height: 32,
+                margin: const EdgeInsets.symmetric(vertical: 2),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      AppTheme.primaryYellow,
+                      AppTheme.successGreen.withValues(alpha: 0.6),
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
                 ),
               ),
-            ),
-          ],
+              // Varış noktası (Zümrüt yeşili)
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: AppTheme.successGreen,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.successGreen.withValues(alpha: 0.4),
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(width: AppTheme.space3),
-        // Sağ başlıklar
+        const SizedBox(width: AppTheme.space3 + 2),
+        // Sağ Şehir & İlçe Bilgileri
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                originCity,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (originDistrict != null)
-                Text(
-                  originDistrict!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textMuted,
-                    fontSize: 12,
+              Row(
+                children: [
+                  Text(
+                    originCity,
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textLight,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              const SizedBox(height: AppTheme.space3),
-              Text(
-                destCity,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                  if (originDistrict != null && originDistrict!.isNotEmpty) ...[
+                    const SizedBox(width: AppTheme.space2),
+                    Text(
+                      '($originDistrict)',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.textMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (destDistrict != null)
-                Text(
-                  destDistrict!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textMuted,
-                    fontSize: 12,
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Text(
+                    destCity,
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textLight,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
+                  if (destDistrict != null && destDistrict!.isNotEmpty) ...[
+                    const SizedBox(width: AppTheme.space2),
+                    Text(
+                      '($destDistrict)',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.textMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -459,7 +523,7 @@ class _RouteBlock extends StatelessWidget {
   }
 }
 
-// ─── Status badge (küçük renkli pill) ─────────────────────────────────────
+// ─── Durum Rozeti (Badge Pill) ──────────────────────────────────────────
 
 class _StatusBadge extends StatelessWidget {
   final String label;
@@ -476,22 +540,25 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.space2,
-        vertical: 3,
+        horizontal: AppTheme.space2 + 2,
+        vertical: 3.5,
       ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
+        border: Border.all(
+          color: color.withValues(alpha: 0.3),
+          width: 1,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: color),
+          Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(
+            style: GoogleFonts.plusJakartaSans(
               color: color,
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -503,16 +570,24 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-// ─── Attribute chip (nötr, chip-tema üstü) ────────────────────────────────
+// ─── Özellik Çipi (Attribute Chip) ──────────────────────────────────────
 
 class _AttrChip extends StatelessWidget {
   final String label;
   final IconData icon;
+  final bool highlight;
+  final Color? accentColor;
 
-  const _AttrChip({required this.label, required this.icon});
+  const _AttrChip({
+    required this.label,
+    required this.icon,
+    this.highlight = false,
+    this.accentColor,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final iconColor = accentColor ?? (highlight ? AppTheme.primaryYellow : AppTheme.textMuted);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppTheme.space3,
@@ -520,19 +595,23 @@ class _AttrChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: AppTheme.cardBackgroundAlt,
-        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(
+          color: highlight ? AppTheme.primaryYellow.withValues(alpha: 0.25) : AppTheme.divider,
+          width: 1,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: AppTheme.textMuted),
+          Icon(icon, size: 13, color: iconColor),
           const SizedBox(width: AppTheme.space1 + 2),
           Text(
             label,
-            style: const TextStyle(
+            style: GoogleFonts.plusJakartaSans(
               color: AppTheme.textLight,
               fontSize: 12,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -541,7 +620,7 @@ class _AttrChip extends StatelessWidget {
   }
 }
 
-// ─── Action button (filled, 48px touch) ──────────────────────────────────
+// ─── Aksiyon Butonu (Thumb-friendly CTA) ─────────────────────────────────
 
 class _ActionButton extends StatelessWidget {
   final String label;
@@ -561,28 +640,28 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
           backgroundColor: background,
           foregroundColor: foreground,
-          minimumSize: const Size(0, 44),
+          minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: AppTheme.space3),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
-          elevation: 0,
+          elevation: 2,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 17, color: foreground),
+            Icon(icon, size: 18, color: foreground),
             const SizedBox(width: AppTheme.space2),
             Text(
               label,
-              style: TextStyle(
+              style: GoogleFonts.plusJakartaSans(
                 color: foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,

@@ -4,6 +4,7 @@
 .env.local
 .env.*.local
 *.env
+screen*.png
 
 # Baileys WhatsApp oturumu — creds.json sızarsa birisi WhatsApp hesabına
 # 3. cihaz olarak bağlanır. Her developer kendi QR'ını tarar.
