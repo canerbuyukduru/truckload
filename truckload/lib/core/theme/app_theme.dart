@@ -5,63 +5,62 @@
 // - Tipografi: Başlıklar & Metrikler için Outfit, Gövde & Arayüz için Plus Jakarta Sans
 // - Tasarım Dili: Yüksek kontrastlı, göz yormayan, ergonomik mobil arayüz
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  // ─── Derin Siyah & Mor Yüzey Katmanları ─────────────────────────────────────
-  static const Color bgDeep = Color(0xFF07030C);          // En arka — simsiyah gece
-  static const Color bgSurface = Color(0xFF0F071D);       // Ana zemin — derin gece moru
-  static const Color cardBackground = Color(0xFF160C27);  // Yükseltilmiş kart ve panel
-  static const Color cardBackgroundAlt = Color(0xFF22113D); // Çip, arama ve seçili ögeler
-  static const Color divider = Color(0xFF2B164C);         // İnce, zarif mor hat
-  static const Color cardBorder = Color(0xFF3D1F6B);      // Vurgulu kart kenarlığı
+  // ─── Derin Koyu & AMOLED Siyah Zemin Katmanları ────────────────────────────
+  static const Color bgDeep = Color(0xFF090B10);          // En arka — saf derin gece
+  static const Color bgSurface = Color(0xFF0E121A);       // Ana zemin — kusursuz koyu slate
+  static const Color cardBackground = Color(0xFF141923);  // Yükseltilmiş kart ve paneller
+  static const Color cardBackgroundAlt = Color(0xFF1C2331); // Çip, arama ve seçili ögeler
+  static const Color divider = Color(0xFF263043);         // İnce, zarif, modern hat
+  static const Color cardBorder = Color(0xFF263043);      // Vurgulu kart kenarlığı
 
-  // ─── Canlı Mor & Lavanta Vurgu Renkleri ────────────────────────────────────
-  // NOT: Mevcut kod tabanındaki referansların uyumluluğu için primaryYellow
-  // ve accentIndigo isimleri korunarak neon mor & lavantaya uyarlandı.
-  static const Color primaryPurple = Color(0xFF8A2BE2);   // Elektrik Mor (Primary Accent)
-  static const Color primaryPurpleLight = Color(0xFFA855F7); // Canlı Ametist Moru
-  static const Color primaryPurpleDark = Color(0xFF6D28D9);  // Derin Mor
-  static const Color primaryYellow = Color(0xFF8A2BE2);   // Uyumluluk için mor
-  static const Color primaryBlack = Color(0xFFFFFFFF);    // Mor üstü beyaz metin
-  static const Color accentIndigo = Color(0xFFA855F7);    // İkincil Mor-Lavanta (CTA)
-  static const Color accentTurquoise = Color(0xFFC084FC); // Glow & parıltı moru
+  // ─── Lojistik Kehribar Altın & Modern İndigo Vurgu Renkleri ──────────────────
+  static const Color primaryPurple = Color(0xFF6366F1);   // Modern İndigo (Asistan & AI)
+  static const Color primaryPurpleLight = Color(0xFF818CF8); // Canlı İndigo
+  static const Color primaryPurpleDark = Color(0xFF4F46E5);  // Derin İndigo
+  static const Color primaryYellow = Color(0xFFF59E0B);   // Kehribar Altın (Lojistik Yüksek Görünürlük)
+  static const Color primaryBlack = Color(0xFF090B10);    // Kehribar üstü derin koyu metin
+  static const Color accentIndigo = Color(0xFF6366F1);    // İkincil Vurgu (CTA)
+  static const Color accentTurquoise = Color(0xFF38BDF8); // Açık Gökyüzü / Vurgu
 
   // ─── Semantik ve Lojistik Durum Renkleri ─────────────────────────────────
   static const Color nearbyBlue = Color(0xFF38BDF8);      // "Yakın rota" gök mavisi
   static const Color successGreen = Color(0xFF10B981);    // Zümrüt yeşili (onay, fiyat, aktif)
   static const Color whatsappGreen = Color(0xFF25D366);   // Resmi WhatsApp yeşili
   static const Color errorRed = Color(0xFFEF4444);        // Hata & iptal kırmızısı
-  static const Color warningOrange = Color(0xFFF59E0B);   // Uyarı kehribarı
+  static const Color warningOrange = Color(0xFFF97316);   // Uyarı kehribarı
 
   // ─── Metin Katmanları (WCAG AAA / AA Yüksek Kontrast) ───────────────────
-  static const Color textLight = Color(0xFFFFFFFF);       // Parlak saf beyaz
-  static const Color textMuted = Color(0xFFC4B5FD);       // İkincil bilgi (Açık Lavanta)
-  static const Color textDim = Color(0xFF8B7AA8);         // Pasif / zaman damgası
-  static const Color textDark = Color(0xFF0F071D);        // Açık kart içi koyu metin
+  static const Color textLight = Color(0xFFF8FAFC);       // Parlak saf beyaz
+  static const Color textMuted = Color(0xFF94A3B8);       // İkincil bilgi (Slate 400)
+  static const Color textDim = Color(0xFF64748B);         // Pasif / zaman damgası (Slate 500)
+  static const Color textDark = Color(0xFF090B10);        // Açık kart içi koyu metin
 
   // ─── Akıcı Gradyanlar ───────────────────────────────────────────────────
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF8B5CF6), Color(0xFF6D28D9)],
+    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient purplePillGradient = LinearGradient(
-    colors: [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+    colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
 
   static const LinearGradient navyCardGradient = LinearGradient(
-    colors: [Color(0xFF1B0E33), Color(0xFF120822)],
+    colors: [Color(0xFF141923), Color(0xFF0E121A)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient bgGradient = LinearGradient(
-    colors: [Color(0xFF1B0A33), Color(0xFF0E061B), Color(0xFF07030C)],
+    colors: [Color(0xFF0E121A), Color(0xFF090B10)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
@@ -174,6 +173,12 @@ class AppTheme {
       scaffoldBackgroundColor: bgSurface,
       canvasColor: bgSurface,
       splashFactory: InkRipple.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
 
       colorScheme: const ColorScheme.dark(
         primary: primaryYellow,

@@ -10,6 +10,7 @@ import {
 } from 'baileys';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
+import QRCode from 'qrcode';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { looksLikeLoad } from './filter.js';
@@ -75,15 +76,52 @@ async function saveOptIn(authDir: string, s: OptInStore): Promise<void> {
 // ─── Mesaj metnini çıkar ───────────────────────────────────────────────────
 
 function extractText(msg: WAMessage): string | null {
-  const m = msg.message;
+  let m = msg.message;
   if (!m) return null;
-  return (
+
+  // Çeşitli WhatsApp sarmalayıcılarını (disappearing, viewOnce, edited, documentWithCaption, vb.) aç
+  if (m.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+  if (m?.viewOnceMessage?.message) m = m.viewOnceMessage.message;
+  if (m?.viewOnceMessageV2?.message) m = m.viewOnceMessageV2.message;
+  if ((m as any)?.documentWithCaptionMessage?.message) m = (m as any).documentWithCaptionMessage.message;
+  if ((m as any)?.editedMessage?.message?.protocolMessage?.editedMessage) {
+    m = (m as any).editedMessage.message.protocolMessage.editedMessage;
+  }
+
+  if (!m) return null;
+
+  // 1. Doğrudan yazılan veya İletilen (Forwarded) ana metin
+  const directText =
     m.conversation ??
     m.extendedTextMessage?.text ??
     m.imageMessage?.caption ??
     m.videoMessage?.caption ??
-    null
-  );
+    (m as any)?.documentMessage?.caption ??
+    null;
+
+  if (directText && directText.trim().length > 0) {
+    return directText;
+  }
+
+  // 2. Alıntılanarak veya aktarılarak iletilen (Quoted / Context forward) metin
+  const quoted = m.extendedTextMessage?.contextInfo?.quotedMessage;
+  if (quoted) {
+    let qm: any = quoted;
+    if (qm.ephemeralMessage?.message) qm = qm.ephemeralMessage.message;
+    if (qm.viewOnceMessage?.message) qm = qm.viewOnceMessage.message;
+    const quotedText =
+      qm.conversation ??
+      qm.extendedTextMessage?.text ??
+      qm.imageMessage?.caption ??
+      qm.videoMessage?.caption ??
+      qm.documentMessage?.caption ??
+      null;
+    if (quotedText && quotedText.trim().length > 0) {
+      return quotedText;
+    }
+  }
+
+  return null;
 }
 
 // ─── Ana giriş ─────────────────────────────────────────────────────────────
@@ -106,22 +144,35 @@ export async function startWhatsApp(opts: {
     auth: state,
     logger,
     printQRInTerminal: false,
-    markOnlineOnConnect: false,
+    markOnlineOnConnect: true,
+    fireInitQueries: false,
     syncFullHistory: false,
     connectTimeoutMs: 60_000,
     defaultQueryTimeoutMs: 60_000,
     keepAliveIntervalMs: 10_000,
+    getMessage: async () => undefined,
     // Çakışma sonrası retry'da offline mesaj geçmişini atla.
     shouldSyncHistoryMessage: () => false,
   });
 
   sock.ev.on('creds.update', saveCreds);
 
-  sock.ev.on('connection.update', (u) => {
+  sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr, isNewLogin, receivedPendingNotifications } = u;
     if (qr) {
       console.log('\n[WA] QR kodu — WhatsApp → Bağlı cihazlar → cihaz ekle:\n');
       qrcode.generate(qr, { small: true });
+      try {
+        const dataUrl = await QRCode.toDataURL(qr, { scale: 8 });
+        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>WhatsApp QR</title></head><body style="display:flex;justify-content:center;align-items:center;height:100vh;background:#0b141a;color:white;font-family:sans-serif;flex-direction:column;margin:0;"><h2 style="color:#00a884;margin-bottom:10px;">WhatsApp Bağlantı QR Kodu</h2><p style="color:#8696a0;margin-top:0;">Telefonunuzdan: WhatsApp &gt; Bağlı Cihazlar &gt; Cihaz Bağla</p><img src="${dataUrl}" style="border:16px solid white;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,0.5);"/><p style="color:#00a884;margin-top:20px;font-weight:bold;">Taramayı yaptıktan sonra pencereyi kapatabilirsiniz.</p></body></html>`;
+        await writeFile(path.resolve('../whatsapp_qr.html'), html, 'utf8');
+        await writeFile(path.resolve('./whatsapp_qr.html'), html, 'utf8');
+        await QRCode.toFile(path.resolve('../whatsapp_qr.png'), qr, { scale: 8 });
+        await QRCode.toFile(path.resolve('./whatsapp_qr.png'), qr, { scale: 8 });
+        console.log(`[WA] QR kod html/png dosyaları hazırlandı.`);
+      } catch (e) {
+        console.warn('[WA] QR görseli kaydedilemedi:', e);
+      }
     }
     console.log(
       `[WA/state] connection=${connection ?? '-'} newLogin=${isNewLogin ?? '-'} pending=${receivedPendingNotifications ?? '-'}`,
@@ -144,9 +195,8 @@ export async function startWhatsApp(opts: {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     console.log(`[WA/upsert] type=${type} count=${messages.length}`);
-    if (type !== 'notify' && type !== 'append') return;
-    // Mesajları KUYRUĞA al — iki mesaj aynı anda Gemini'ye koşmasın (429 kırımı).
     for (const msg of messages) {
+      console.log(`[WA/raw-msg] id=${msg.key?.id} fromMe=${msg.key?.fromMe} remoteJid=${msg.key?.remoteJid}`);
       enqueue(() => handleMessage(sock, msg, opts, optIn));
     }
   });
@@ -172,20 +222,17 @@ async function handleMessage(
     return;
   }
 
-  // Botun kendi otomatik cevaplarını atla (sonsuz döngü olmasın)
+  // Sadece gelen mesajları işle; kullanıcının kendi gönderdiği mesajları atla
   if (msg.key.fromMe) {
-    if (text === WELCOME || text === OPT_OUT_ACK || text === OPT_IN_ACK) {
-      return;
-    }
-    console.log(`[WA/self-test] Kendi numaranızdan test mesajı alındı`);
+    return;
   }
 
   const isDm = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid');
+  const isGroup = jid.endsWith('@g.us');
 
-  // Sadece DM kabul et. Grup mesajları işlenmez: grup üyeleri opt-in vermedi (KVKK);
-  // ilan sahipleri ilanlarını bize özelden iletir.
-  if (!isDm) {
-    console.log(`[WA/skip] DM değil (jid=${jid})`);
+  // Hem özel mesajları (DM) hem de WhatsApp gruplarını (@g.us) kabul et
+  if (!isDm && !isGroup) {
+    console.log(`[WA/skip] Desteklenmeyen mesaj kaynağı (jid=${jid})`);
     return;
   }
 
@@ -193,8 +240,8 @@ async function handleMessage(
   const msgId = msg.key.id!;
   const upper = text.trim().toUpperCase();
 
-  // Opt-in / opt-out ve hoşgeldin mesajı
-  if (!msg.key.fromMe) {
+  // Opt-in / opt-out ve hoşgeldin mesajı SADECE DM (özel mesaj) için geçerlidir (gruplarda bot yanıt vermez)
+  if (isDm && !msg.key.fromMe) {
     if (upper === 'DURDUR' || upper === 'STOP') {
       if (!optIn.opted_out.includes(jid)) {
         optIn.opted_out.push(jid);
@@ -220,12 +267,13 @@ async function handleMessage(
     if (!optIn.opted_in.includes(jid)) {
       optIn.opted_in.push(jid);
       await saveOptIn(opts.authDir, optIn);
-      await sock.sendMessage(jid, { text: WELCOME });
-      console.log(`[WA] yeni opt-in: ${jid}`);
+      // Sessiz Dinleyici Modu: Kullanıcıları rahatsız etmemek ve normal sohbetleri bölmemek
+      // için otomatik hoş geldin veya bilgilendirme mesajı gönderilmez.
+      console.log(`[WA] yeni kaynak sessizce kaydedildi: ${jid}`);
     }
   }
 
-  console.log(`[WA] msg from ${jid} (${senderName ?? 'anon'}): ${text.slice(0, 80)}`);
+  console.log(`[WA] msg from ${jid} (${isGroup ? 'Grup' : 'DM'}, ${senderName ?? 'anon'}): ${text.slice(0, 80)}`);
 
   // Regex ön filtre
   if (!looksLikeLoad(text)) {
@@ -287,14 +335,27 @@ async function handleMessage(
       continue;
     }
 
-    const phones =
-      p.contact_phones && p.contact_phones.length > 0
-        ? p.contact_phones
-        : phoneFromAltPn
-            ? [phoneFromAltPn.replace(/^\+/, '')]
-            : phoneFromJid
-                ? [phoneFromJid.replace(/^\+/, '')]
-                : null;
+    // Mesaj metninden ve ilandan gelen tüm telefon numaralarını topla
+    const allTextPhones: string[] = [];
+    const phoneRegex = /(?:(?:\+?90)|0)?\s*(5\d{2})[\s.-]*(\d{3})[\s.-]*(\d{2})[\s.-]*(\d{2})/g;
+    let pm: RegExpExecArray | null;
+    while ((pm = phoneRegex.exec(text)) !== null) {
+      const full = `0${pm[1]}${pm[2]}${pm[3]}${pm[4]}`;
+      if (!allTextPhones.includes(full)) {
+        allTextPhones.push(full);
+      }
+    }
+
+    const combinedPhones = Array.from(
+      new Set([
+        ...(p.contact_phones ?? []),
+        ...allTextPhones,
+        ...(phoneFromAltPn ? [phoneFromAltPn.replace(/^\+/, '')] : []),
+        ...(phoneFromJid ? [phoneFromJid.replace(/^\+/, '')] : []),
+      ]),
+    ).filter((ph) => ph.length >= 10);
+
+    const phones = combinedPhones.length > 0 ? combinedPhones : null;
     const primaryPhone = phones ? phones[0] : null;
 
     const row: LoadInsert = {
@@ -335,6 +396,12 @@ async function handleMessage(
     }
   }
   console.log(`[DB] özet: ${okCount} eklendi, ${skipCount} atlandı`);
+
+  // Sessiz Dinleyici (Silent Aggregator): Gruplarda veya özel mesajlarda bot mesajı
+  // atarak ortamı rahatsız etmez, doğrudan Supabase veri tabanına işler.
+  if (okCount > 0) {
+    console.log(`[WA] ${okCount} adet yük sessizce veritabanına işlendi (${jid})`);
+  }
 
   // Pipeline durumu — hata ayıklama ve ölçüm için JSONL log.
   await debugLog({

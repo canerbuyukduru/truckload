@@ -1,0 +1,26 @@
+services:
+  yukbul-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: yukbul-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    volumes:
+      # WhatsApp kalıcı oturumu: Konteyner güncellense veya sunucu yeniden başlasa bile QR tekrar istenmez
+      - ./backend/auth:/app/auth
+      # Hata ve yerel ilan yedek logları
+      - ./backend/logs:/app/logs
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

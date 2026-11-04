@@ -39,6 +39,7 @@ FIYAT: [Metin olarak örn: 18.000 TL, yoksa -]
 ODEME: [pesin | vadeli | belirtilmemis]
 TARIH: [Yükleme zamanı örn: Yarın, Hemen, yoksa -]
 TELEFONLAR: [05XXXXXXXXX formatında virgülle ayrılmış telefonlar]
+ORIJINAL_METIN: [Bu ilana ait WhatsApp mesajındaki orijinal satır/paragraf kesiti, sadece bu yükle ilgili olan kısım]
 [/ILAN]
 
 KRİTİK LOJİSTİK KURALLARI:
@@ -77,7 +78,21 @@ KRİTİK LOJİSTİK KURALLARI:
    - VARIS_IL = "+" işaretinden ÖNCEKİ İLK şehir (örn: İzmir, Afyonkarahisar).
    - VARIS_ILCE = "+ <ikinci durak> uğramalı" (örn: "+ Bandırma uğramalı", "+ Antalya uğramalı").
 7. TELEFON NUMARASI FORMATI:
-   - Tüm telefon numaralarını 11 haneli "05XXXXXXXXX" formatına getir (örn: 05326326958).`;
+   - Tüm telefon numaralarını 11 haneli "05XXXXXXXXX" formatına getir (örn: 05326326958).
+8. ORİJİNAL İLAN KESİTİ (ORIJINAL_METIN):
+   - Bir mesajda birden çok yük ilanı varsa, ORIJINAL_METIN alanına SADECE o ilana ait olan orijinal satırı/paragrafı yaz (ve varsa iletişim numarasını ekle).
+   - ASLA diğer ilanları bu ilanın metnine dahil etme! Sadece ilgili ilanın satırını kesip yaz.
+9. ADET BİLGİSİ (ÇOK ÖNEMLİ):
+   - Mesajda "2 adet tır", "3 araç", "2 tane tenteli", "2 kapak 13.60" gibi adet belirtilmişse:
+   - Kaç adet araç isteniyorsa O KADAR AYRI [ILAN] ... [/ILAN] BLOKU ÇIKAR!
+   - Örneğin "Konya - İstanbul 2 adet tenteli tır" için 2 adet [ILAN] bloğu oluştur.
+10. İLÇE VE KISALTMALARIN TAM VE DÜZGÜN TÜRKÇE HALİ:
+   - İlçe adlarındaki kısaltmaları ASLA kısaltma olarak bırakma, resmi tam adını yaz:
+     * "M.k.paşa" ➔ "Mustafakemalpaşa"
+     * "Y.şehir" ➔ "Yenişehir"
+     * "İst. Avrupa" ➔ "Avrupa Yakası"
+     * "İst. Anadolu" ➔ "Anadolu Yakası"
+   - İlanın açıklamasındaki ve metnindeki bariz yazım hatalarını düzelterek temiz, akıcı Türkçeyle yaz.`;
 
 // ─── 2. Aşama: Standart Ara Metni JSON / ParsedLoad'a Çevirici ───────────────
 
@@ -104,6 +119,60 @@ export function parseTonnage(raw: string): number | null {
   return num > 0 && num <= 100 ? num : null;
 }
 
+export function cleanDistrictName(name: string | null | undefined): string | null {
+  if (!name || name.trim() === '-' || name.trim().toLowerCase() === 'yok') return null;
+  let s = name.trim();
+  const lower = s.toLowerCase().replace(/['’]/g, '');
+
+  const map: Record<string, string> = {
+    'm.k.pasa': 'Mustafakemalpaşa',
+    'm.k.paşa': 'Mustafakemalpaşa',
+    'm.kemalpasa': 'Mustafakemalpaşa',
+    'm.kemalpaşa': 'Mustafakemalpaşa',
+    'mkpasa': 'Mustafakemalpaşa',
+    'mkpaşa': 'Mustafakemalpaşa',
+    'y.sehir': 'Yenişehir',
+    'y.şehir': 'Yenişehir',
+    'ysehir': 'Yenişehir',
+    'yşehir': 'Yenişehir',
+    'ist. avrupa': 'Avrupa Yakası',
+    'ist avrupa': 'Avrupa Yakası',
+    'avrupa': 'Avrupa Yakası',
+    'ist. anadolu': 'Anadolu Yakası',
+    'ist anadolu': 'Anadolu Yakası',
+    'anadolu': 'Anadolu Yakası',
+    'k.bakkalkoy': 'Küçükbakkalköy',
+    'k.bakkalköy': 'Küçükbakkalköy',
+    'b.cekmece': 'Büyükçekmece',
+    'b.çekmece': 'Büyükçekmece',
+    'k.cekmece': 'Küçükçekmece',
+    'k.çekmece': 'Küçükçekmece',
+    'aliaga': 'Aliağa',
+    'cigli': 'Çiğli',
+    'cerkes': 'Çerkeş',
+    'corlu': 'Çorlu',
+    'cerkezkoy': 'Çerkezköy',
+  };
+
+  for (const [k, v] of Object.entries(map)) {
+    if (lower === k || lower.startsWith(k + ' ') || lower.endsWith(' ' + k)) {
+      return v;
+    }
+  }
+  return s;
+}
+
+function extractQuantity(originalText: string, blockContent: string): number {
+  const combined = `${blockContent} ${originalText}`.toLowerCase();
+  // "2 adet", "3 tane", "2 tır", "3 araç", "2 kapak", "4 adet 13.60"
+  const m = combined.match(/\b([2-9])\s*(?:adet|tane|arac|araç|tir|tır|kamyon|dorse|kapak)\b/i);
+  if (m) {
+    const qty = parseInt(m[1], 10);
+    if (qty >= 2 && qty <= 10) return qty;
+  }
+  return 1;
+}
+
 export function parseTemplateText(rawTemplateText: string): ParsedLoad[] {
   const loads: ParsedLoad[] = [];
   const ilanBlockRegex = /\[ILAN\]([\s\S]*?)\[\/ILAN\]/gi;
@@ -113,7 +182,14 @@ export function parseTemplateText(rawTemplateText: string): ParsedLoad[] {
     const blockContent = match[1];
     const parsed = parseSingleBlock(blockContent);
     if (parsed) {
-      loads.push(parsed);
+      // ADET KONTROLÜ (Item 3):
+      const count = extractQuantity(parsed.original_text, blockContent);
+      for (let i = 0; i < count; i++) {
+        loads.push(i === 0 ? parsed : {
+          ...parsed,
+          original_text: count > 1 ? `${parsed.original_text} (Araç ${i + 1}/${count})` : parsed.original_text,
+        });
+      }
     }
   }
 
@@ -185,11 +261,17 @@ function parseSingleBlock(block: string): ParsedLoad | null {
     }
   }
 
+  // Orijinal metin kesiti
+  const rawTextMatch = block.match(/ORIJINAL_METIN:\s*([\s\S]*?)(?=\n[A-Z_]+:|$)/i);
+  const rawText = rawTextMatch && rawTextMatch[1].trim() !== '-'
+    ? rawTextMatch[1].trim()
+    : (data['ORIJINAL_METIN'] && data['ORIJINAL_METIN'] !== '-' ? data['ORIJINAL_METIN'] : null);
+
   return {
     origin_city: originCity,
-    origin_district: rawOriginDistrict ?? null,
+    origin_district: cleanDistrictName(rawOriginDistrict),
     destination_city: destCity,
-    destination_district: rawDestDistrict ?? null,
+    destination_district: cleanDistrictName(rawDestDistrict),
     vehicle_type: vehicleType,
     body_type: bodyType,
     tonnage: tonnage,
@@ -198,6 +280,7 @@ function parseSingleBlock(block: string): ParsedLoad | null {
     load_type: data['YUK'] ?? null,
     pickup_date: data['TARIH'] ?? null,
     contact_phones: phones,
+    raw_text: rawText,
   };
 }
 
@@ -293,7 +376,20 @@ export async function parseWithGeminiTemplate(
   text: string,
   apiKey: string,
 ): Promise<PipelineResult> {
-  // 1) OmniRoute gateway (OMNIROUTE_URL tanımlıysa)
+  // 1) Groq Turbo (LPU hızlandırıcı — 0.5-1 sn ultra hızlı yanıt)
+  if (process.env.GROQ_API_KEY) {
+    try {
+      const groqText = await callGroq(text);
+      if (groqText !== null && groqText.includes('[ILAN]')) {
+        console.log('[PARSER] Groq Turbo ile 1 sn altında başarıyla ayrıştırıldı ⚡');
+        return processTemplate(groqText);
+      }
+    } catch (e: any) {
+      console.warn('[PARSER] Groq geçici hata, Gemini deneniyor:', e.message);
+    }
+  }
+
+  // 2) OmniRoute gateway (OMNIROUTE_URL tanımlıysa)
   if (process.env.OMNIROUTE_URL) {
     const omniText = await callOpenAICompat(
       'OMNIROUTE',
@@ -305,7 +401,7 @@ export async function parseWithGeminiTemplate(
     if (omniText !== null) return processTemplate(omniText);
   }
 
-  // 2) Doğrudan Gemini, 3) Groq fallback
+  // 3) Doğrudan Gemini (Flash modelleri)
   try {
     return await callGeminiDirect(text, apiKey);
   } catch (e) {
@@ -325,7 +421,7 @@ async function callGeminiDirect(text: string, apiKey: string): Promise<PipelineR
     },
   };
 
-  const models = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.8-flash'];
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-flash-latest'];
   let lastError = '';
 
   for (const model of models) {

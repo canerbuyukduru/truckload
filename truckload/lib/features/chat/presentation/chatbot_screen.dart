@@ -21,6 +21,7 @@ import '../../../core/services/city_service.dart';
 import '../../../core/services/load_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../loads/presentation/widgets/load_card.dart';
+import '../../subscription/presentation/subscription_paywall_sheet.dart';
 
 enum ChatSender { user, bot }
 
@@ -181,6 +182,11 @@ class ChatbotScreenState extends State<ChatbotScreen> {
     if (_isListening) {
       await _speech.stop();
       setState(() => _isListening = false);
+      final spoken = _inputCtrl.text.trim();
+      if (spoken.isNotEmpty) {
+        _inputCtrl.clear();
+        _handleUserInput(spoken);
+      }
       return;
     }
 
@@ -215,21 +221,31 @@ class ChatbotScreenState extends State<ChatbotScreen> {
       onResult: _onSpeechResult,
       listenOptions: SpeechListenOptions(
         localeId: 'tr_TR',
-        listenFor: const Duration(seconds: 10),
-        pauseFor: const Duration(seconds: 3),
-        partialResults: false,
+        listenFor: const Duration(seconds: 25),
+        pauseFor: const Duration(milliseconds: 2200),
+        partialResults: true,
+        listenMode: ListenMode.dictation,
       ),
     );
   }
 
   void _onSpeechResult(SpeechRecognitionResult result) {
-    if (!result.finalResult) return;
-    final text = result.recognizedWords.trim();
-    if (text.isEmpty) {
-      _botSay('Ses algılanamadı. Lütfen tekrar deneyin veya yazın.');
-      return;
+    final words = result.recognizedWords.trim();
+    if (words.isNotEmpty && mounted) {
+      setState(() {
+        _inputCtrl.text = words;
+      });
     }
-    _handleUserInput(text);
+
+    if (result.finalResult) {
+      setState(() => _isListening = false);
+      if (words.isEmpty) {
+        _botSay('Ses algılanamadı. Lütfen tekrar deneyin veya yazın.');
+        return;
+      }
+      _inputCtrl.clear();
+      _handleUserInput(words);
+    }
   }
 
   // ── Girdi ─────────────────────────────────────────────────────────────────
@@ -246,6 +262,11 @@ class ChatbotScreenState extends State<ChatbotScreen> {
   }
 
   Future<void> _handleUserInput(String text) async {
+    if (text == 'YükBul PRO\'ya Geç 👑') {
+      await SubscriptionPaywallSheet.show(context);
+      return;
+    }
+
     setState(() => _messages.add(ChatMessage.user(text)));
     _scrollToBottom();
 
@@ -265,6 +286,22 @@ class ChatbotScreenState extends State<ChatbotScreen> {
       );
       return;
     }
+
+    // ─── Yapay Zeka Günlük Arama Sınırı (Free: 5 arama, PRO: Sınırsız) ──
+    final auth = AuthService();
+    if (!auth.canPerformAiSearch()) {
+      setState(() => _messages.removeWhere((m) => m.typing));
+      _botSay(
+        '🤖 Günlük ücretsiz 5 yapay zeka arama hakkınız doldu!\n'
+        'Sınırsız konuşarak yük aramak ve tüm avantajlardan yararlanmak için YükBul PRO\'ya (120 ₺/ay) geçebilirsiniz.',
+        quickReplies: const ['YükBul PRO\'ya Geç 👑', 'En yeni yükler'],
+      );
+      if (mounted) {
+        await SubscriptionPaywallSheet.show(context);
+      }
+      return;
+    }
+    await auth.recordAiSearch();
 
     if (LlmConfig().isAiEnabled) {
       try {
@@ -357,6 +394,10 @@ class ChatbotScreenState extends State<ChatbotScreen> {
 
       case ChatIntent.filter:
         await _respondFilter(q);
+        return;
+
+      case ChatIntent.setReturnAlarm:
+        await _handleSetReturnAlarm(q);
         return;
 
       case ChatIntent.smallTalk:
@@ -595,6 +636,36 @@ class ChatbotScreenState extends State<ChatbotScreen> {
     _botSay('🔎 Filtrenize uygun ${base.length} yük:', loads: base.take(5).toList());
   }
 
+  Future<void> _handleSetReturnAlarm(ChatQuery q) async {
+    String? route;
+    if (q.origin != null && q.destination != null) {
+      route = '${q.origin!.name} ➔ ${q.destination!.name}';
+    } else if (q.origin != null) {
+      route = q.origin!.name;
+    } else if (q.destination != null) {
+      route = q.destination!.name;
+    } else if (_lastQuery?.origin != null && _lastQuery?.destination != null) {
+      route = '${_lastQuery!.destination!.name} ➔ ${_lastQuery!.origin!.name}';
+    } else if (_lastQuery?.origin != null) {
+      route = _lastQuery!.origin!.name;
+    }
+
+    if (route != null) {
+      await AuthService().addReturnAlarm(route);
+      _botSay(
+        '🔔 $route güzergahı için Dönüş Yükü Alarmınız başarıyla kuruldu!\n\n'
+        'Bu rotada yeni bir yük ilanı sisteme düştüğünde telefonunuza anında bildirim gönderilecektir 🚛✨',
+        quickReplies: const ['Yakınımdaki yükler', 'En yeni yükler'],
+      );
+    } else {
+      _botSay(
+        'Hangi güzergah için dönüş alarmı kurmak istiyorsunuz? 🤔\n\n'
+        'Örnek: "Bursa dönüş alarmı kur" veya "Ankara İstanbul alarm kur" diyebilirsiniz.',
+        quickReplies: const ['Bursa dönüş alarmı kur', 'Ankara dönüş alarmı kur', 'İstanbul dönüş alarmı kur'],
+      );
+    }
+  }
+
   Future<void> _respondNearby(ChatQuery q) async {
     _botSay('📍 Konumunuz kontrol ediliyor...');
     try {
@@ -688,70 +759,6 @@ class ChatbotScreenState extends State<ChatbotScreen> {
 
     return Column(
       children: [
-        // ─── İş Alma Başarısı Üst Banner (Image 4 referansı) ────────
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppTheme.space5,
-            vertical: AppTheme.space2,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTheme.space4,
-              vertical: AppTheme.space3,
-            ),
-            decoration: BoxDecoration(
-              color: AppTheme.cardBackground,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: AppTheme.divider, width: 1),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.trending_up_rounded,
-                  color: AppTheme.primaryPurpleLight,
-                  size: 18,
-                ),
-                const SizedBox(width: AppTheme.space2),
-                Text(
-                  'İş Alma Başarısı',
-                  style: GoogleFonts.plusJakartaSans(
-                    color: AppTheme.textLight,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: AppTheme.space3),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: LinearProgressIndicator(
-                      value: 0.1,
-                      minHeight: 5,
-                      backgroundColor: AppTheme.cardBackgroundAlt,
-                      color: AppTheme.primaryPurpleLight,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppTheme.space3),
-                Text(
-                  '0/100',
-                  style: GoogleFonts.outfit(
-                    color: AppTheme.textLight,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppTheme.textDim,
-                  size: 16,
-                ),
-              ],
-            ),
-          ),
-        ),
-
         // ─── Mesaj Listesi veya Hero Karşılama ─────────────────────
         Expanded(
           child: isInitial
@@ -808,27 +815,23 @@ class ChatbotScreenState extends State<ChatbotScreen> {
                       ),
                       const SizedBox(height: AppTheme.space6),
 
-                      // Hızlı Rota Önerileri (Image 4 referansı)
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _QuickRouteChip(
+                      // Hızlı Rota Önerileri (İstanbul ➔ Ankara & Ankara ➔ İzmir ekrana tam sığacak şekilde)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _QuickRouteChip(
                               label: 'İstanbul ➔ Ankara',
                               onTap: () => _handleUserInput('İstanbul Ankara'),
                             ),
-                            const SizedBox(width: AppTheme.space3),
-                            _QuickRouteChip(
+                          ),
+                          const SizedBox(width: AppTheme.space2),
+                          Expanded(
+                            child: _QuickRouteChip(
                               label: 'Ankara ➔ İzmir',
                               onTap: () => _handleUserInput('Ankara İzmir'),
                             ),
-                            const SizedBox(width: AppTheme.space3),
-                            _QuickRouteChip(
-                              label: 'Adana ➔ Konya',
-                              onTap: () => _handleUserInput('Adana Konya'),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
 
                       const SizedBox(height: AppTheme.space5),
@@ -882,27 +885,33 @@ class _QuickRouteChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
         decoration: BoxDecoration(
           color: AppTheme.cardBackground,
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(color: AppTheme.cardBorder, width: 1.2),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(
               Icons.location_on_outlined,
               color: AppTheme.primaryPurpleLight,
-              size: 18,
+              size: 16,
             ),
-            const SizedBox(width: AppTheme.space2),
-            Text(
-              label,
-              style: GoogleFonts.plusJakartaSans(
-                color: AppTheme.textLight,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            const SizedBox(width: 4),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppTheme.textLight,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                ),
               ),
             ),
           ],
@@ -1228,26 +1237,39 @@ class _ChatInputBar extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppTheme.cardBackground,
           borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: AppTheme.cardBorder, width: 1.2),
+          border: Border.all(
+            color: isListening ? AppTheme.warningOrange : AppTheme.cardBorder,
+            width: isListening ? 1.8 : 1.2,
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.4),
-              blurRadius: 16,
+              color: isListening
+                  ? AppTheme.warningOrange.withValues(alpha: 0.25)
+                  : Colors.black.withValues(alpha: 0.4),
+              blurRadius: isListening ? 20 : 16,
               offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Row(
           children: [
-            // Mikrofon Butonu
-            IconButton(
-              onPressed: onMic,
-              icon: Icon(
-                isListening ? Icons.mic : Icons.mic_none_rounded,
-                color: isListening ? AppTheme.errorRed : AppTheme.primaryPurpleLight,
+            // Mikrofon Butonu (Aktifken renk ve vurgu değişir)
+            Container(
+              decoration: BoxDecoration(
+                color: isListening
+                    ? AppTheme.warningOrange.withValues(alpha: 0.2)
+                    : Colors.transparent,
+                shape: BoxShape.circle,
               ),
-              iconSize: 22,
-              tooltip: 'Sesli arama',
+              child: IconButton(
+                onPressed: onMic,
+                icon: Icon(
+                  isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                  color: isListening ? AppTheme.warningOrange : AppTheme.primaryPurpleLight,
+                ),
+                iconSize: 22,
+                tooltip: isListening ? 'Dinlemeyi bitir ve gönder' : 'Sesli arama',
+              ),
             ),
 
             // Giriş Alanı

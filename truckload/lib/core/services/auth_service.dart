@@ -97,6 +97,12 @@ class AuthService {
   static const _kTaxNumber = 'auth_tax_number';
   static const _kTaxOffice = 'auth_tax_office';
   static const _kReturnAlarms = 'auth_return_alarms';
+  static const _kProExpiresAt = 'auth_pro_expires_at';
+  static const _kProPlan = 'auth_pro_plan';
+  static const _kDailyRevealsCount = 'auth_daily_reveals_count';
+  static const _kDailyRevealsDate = 'auth_daily_reveals_date';
+  static const _kDailyAiSearchesCount = 'auth_daily_ai_searches_count';
+  static const _kDailyAiSearchesDate = 'auth_daily_ai_searches_date';
 
   List<Account> _accounts = [];
   Account? _currentUser;
@@ -111,6 +117,10 @@ class AuthService {
   String? _taxNumber;
   String? _taxOffice;
   List<String> _returnAlarms = [];
+  DateTime? _proExpiresAt;
+  String? _proPlan;
+  int _dailyReveals = 0;
+  int _dailyAiSearches = 0;
 
   Account? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null || (_phone != null && _phone!.isNotEmpty);
@@ -125,6 +135,15 @@ class AuthService {
   String? get taxNumber => _taxNumber;
   String? get taxOffice => _taxOffice;
   List<String> get returnAlarms => List.unmodifiable(_returnAlarms);
+
+  bool get isProUser => _proExpiresAt != null && _proExpiresAt!.isAfter(DateTime.now());
+  DateTime? get proExpiresAt => _proExpiresAt;
+  String? get proPlan => _proPlan;
+  int get dailyRevealsRemaining => isProUser ? 9999 : (3 - _dailyReveals).clamp(0, 3);
+  bool canViewContact() => isProUser || _dailyReveals < 3;
+
+  int get dailyAiSearchesRemaining => isProUser ? 9999 : (5 - _dailyAiSearches).clamp(0, 5);
+  bool canPerformAiSearch() => isProUser || _dailyAiSearches < 5;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -148,6 +167,75 @@ class AuthService {
     _taxNumber = prefs.getString(_kTaxNumber);
     _taxOffice = prefs.getString(_kTaxOffice);
     _returnAlarms = prefs.getStringList(_kReturnAlarms) ?? [];
+
+    final proExpStr = prefs.getString(_kProExpiresAt);
+    if (proExpStr != null) {
+      _proExpiresAt = DateTime.tryParse(proExpStr);
+    }
+    _proPlan = prefs.getString(_kProPlan);
+
+    // Günlük numara görüntüleme sıfırlama (Her gün 00:00'da 3 hak yenilenir)
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final savedDate = prefs.getString(_kDailyRevealsDate);
+    if (savedDate == today) {
+      _dailyReveals = prefs.getInt(_kDailyRevealsCount) ?? 0;
+    } else {
+      _dailyReveals = 0;
+      await prefs.setString(_kDailyRevealsDate, today);
+      await prefs.setInt(_kDailyRevealsCount, 0);
+    }
+
+    // Günlük AI yapay zeka arama sıfırlama (Her gün 5 arama hakkı)
+    final savedAiDate = prefs.getString(_kDailyAiSearchesDate);
+    if (savedAiDate == today) {
+      _dailyAiSearches = prefs.getInt(_kDailyAiSearchesCount) ?? 0;
+    } else {
+      _dailyAiSearches = 0;
+      await prefs.setString(_kDailyAiSearchesDate, today);
+      await prefs.setInt(_kDailyAiSearchesCount, 0);
+    }
+  }
+
+  Future<void> recordContactView() async {
+    if (isProUser) return;
+    _dailyReveals++;
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    await prefs.setString(_kDailyRevealsDate, today);
+    await prefs.setInt(_kDailyRevealsCount, _dailyReveals);
+  }
+
+  Future<void> recordAiSearch() async {
+    if (isProUser) return;
+    _dailyAiSearches++;
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    await prefs.setString(_kDailyAiSearchesDate, today);
+    await prefs.setInt(_kDailyAiSearchesCount, _dailyAiSearches);
+  }
+
+  Future<void> activateSubscription({
+    required String planName,
+    required int days,
+  }) async {
+    final now = DateTime.now();
+    final currentExpiry = (_proExpiresAt != null && _proExpiresAt!.isAfter(now))
+        ? _proExpiresAt!
+        : now;
+    _proExpiresAt = currentExpiry.add(Duration(days: days));
+    _proPlan = planName;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kProExpiresAt, _proExpiresAt!.toIso8601String());
+    await prefs.setString(_kProPlan, planName);
+  }
+
+  Future<void> cancelSubscription() async {
+    _proExpiresAt = null;
+    _proPlan = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kProExpiresAt);
+    await prefs.remove(_kProPlan);
   }
 
   Future<void> saveCarrierVerification({

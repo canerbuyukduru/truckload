@@ -8,7 +8,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/user_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/solid_button.dart';
+import '../../auth/presentation/quick_phone_auth_sheet.dart';
 import '../../auth/presentation/role_selection_screen.dart';
+import '../../notifications/presentation/notifications_sheet.dart';
+import '../../subscription/presentation/subscription_paywall_sheet.dart';
 
 class ProfileScreen extends StatefulWidget {
   final VoidCallback? onClearChat;
@@ -42,13 +46,85 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  void _openPeakHoursSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _PeakHoursSheet(),
+    );
+  }
+
+  void _openInsuranceSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _InsuranceSheet(),
+    );
+  }
+
   void _showInfoSnack(String message) {
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: AppTheme.cardBackgroundAlt,
         duration: const Duration(seconds: 2),
       ),
+    );
+  }
+
+  Future<void> _logout() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.cardBackground,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: const BorderSide(color: AppTheme.divider, width: 1.2),
+        ),
+        title: Text(
+          'Çıkış Yapılsın mı?',
+          style: GoogleFonts.outfit(
+            color: AppTheme.textLight,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          'Oturumunuz kapatılacak ve giriş ekranına yönlendirileceksiniz.',
+          style: GoogleFonts.plusJakartaSans(
+            color: AppTheme.textMuted,
+            fontSize: 13,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('İptal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Çıkış Yap'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    await _auth.logout();
+    await UserService().resetRole();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
+      (route) => false,
     );
   }
 
@@ -94,8 +170,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   gradient: AppTheme.primaryGradient,
                 ),
                 alignment: Alignment.center,
-                child: const Icon(
-                  Icons.person_rounded,
+                child: Icon(
+                  _auth.isLoggedIn ? Icons.person_rounded : Icons.person_outline_rounded,
                   color: Colors.white,
                   size: 28,
                 ),
@@ -106,7 +182,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      phone,
+                      _auth.isLoggedIn ? phone : 'Misafir Taşıyıcı',
                       style: GoogleFonts.plusJakartaSans(
                         color: AppTheme.textLight,
                         fontSize: 16,
@@ -114,7 +190,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    if (_auth.isCarrierVerified) ...[
+                    if (!_auth.isLoggedIn) ...[
+                      Text(
+                        'Şifresiz hızlı giriş yapın',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ] else if (_auth.isCarrierVerified) ...[
                       Row(
                         children: [
                           const Icon(
@@ -170,23 +254,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: () => _showInfoSnack('Numara bilgisi güncellenebilir'),
-                icon: const Icon(
-                  Icons.edit_outlined,
-                  color: AppTheme.textMuted,
-                  size: 20,
+              if (!_auth.isLoggedIn) ...[
+                InkWell(
+                  onTap: () async {
+                    final logged = await QuickPhoneAuthSheet.show(
+                      context,
+                      title: 'Giriş Yap',
+                      reason: 'Yük verenlerle doğrudan iletişim kurabilmek için telefon numaranızı kaydedin.',
+                      actionLabel: 'Giriş Yap',
+                    );
+                    if (logged && mounted) setState(() {});
+                  },
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryYellow,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    ),
+                    child: Text(
+                      'Giriş Yap',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.primaryBlack,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              ] else ...[
+                IconButton(
+                  onPressed: () => _showInfoSnack('Numara bilgisi güncellenebilir'),
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: AppTheme.textMuted,
+                    size: 20,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
 
         const SizedBox(height: AppTheme.space3),
 
-        // ─── Premium Deneme Kartı ──────────────────────────────────
+        // ─── YükBul PRO Abonelik Kartı ─────────────────────────────
         InkWell(
-          onTap: () => _showInfoSnack('Premium deneme sürümünüz aktif.'),
+          onTap: () async {
+            await SubscriptionPaywallSheet.show(context);
+            if (mounted) setState(() {});
+          },
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           child: Container(
             padding: const EdgeInsets.symmetric(
@@ -194,34 +311,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
               vertical: AppTheme.space3,
             ),
             decoration: BoxDecoration(
-              color: AppTheme.cardBackgroundAlt,
+              gradient: _auth.isProUser
+                  ? const LinearGradient(
+                      colors: [Color(0xFF2C2212), Color(0xFF1F1A12)],
+                    )
+                  : null,
+              color: _auth.isProUser ? null : const Color(0xFF161B2B),
               borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: AppTheme.divider, width: 1),
+              border: Border.all(
+                color: _auth.isProUser ? const Color(0xFFF59E0B) : const Color(0xFF2E3856),
+                width: 1.2,
+              ),
             ),
             child: Row(
               children: [
-                const Icon(
-                  Icons.timer_outlined,
-                  color: AppTheme.warningOrange,
-                  size: 20,
+                Icon(
+                  _auth.isProUser ? Icons.workspace_premium_rounded : Icons.star_border_rounded,
+                  color: const Color(0xFFF59E0B),
+                  size: 24,
                 ),
                 const SizedBox(width: AppTheme.space3),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Premium Deneme Sürüyor',
-                        style: GoogleFonts.plusJakartaSans(
-                          color: AppTheme.textLight,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        children: [
+                          Text(
+                            _auth.isProUser ? 'YükBul PRO Aktif 👑' : 'YükBul PRO\'ya Geç',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (!_auth.isProUser) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '120 ₺/ay',
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: const Color(0xFFFBBF24),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
+                      const SizedBox(height: 2),
                       Text(
-                        'Ücretsiz deneme sürümündesiniz.',
+                        _auth.isProUser
+                            ? '${_auth.proPlan ?? "PRO Üyelik"} • Kalan: ${_auth.proExpiresAt != null ? _auth.proExpiresAt!.difference(DateTime.now()).inDays : 30} gün'
+                            : 'Kalan Arama: ${_auth.dailyRevealsRemaining}/3  •  AI Sesli: ${_auth.dailyAiSearchesRemaining}/5',
                         style: GoogleFonts.plusJakartaSans(
-                          color: AppTheme.textMuted,
+                          color: _auth.isProUser ? const Color(0xFFFCD34D) : AppTheme.textMuted,
                           fontSize: 12,
                         ),
                       ),
@@ -238,148 +388,93 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
 
-        const SizedBox(height: AppTheme.space4),
+        const SizedBox(height: AppTheme.space3),
 
-        // ─── İş Alma Başarısı Kartı ────────────────────────────────
-        Container(
-          padding: const EdgeInsets.all(AppTheme.space5),
-          decoration: BoxDecoration(
-            color: AppTheme.cardBackground,
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            border: Border.all(color: AppTheme.divider, width: 1.2),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'İş Alma Başarısı',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: AppTheme.textLight,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.space1),
-                  const Icon(
-                    Icons.help_outline_rounded,
-                    color: AppTheme.textDim,
-                    size: 15,
-                  ),
-                  const Spacer(),
-                  Text(
-                    '0',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.primaryPurpleLight,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    '/100',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.textDim,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
+        // ─── Yük Veren / Komisyoncu Moduna Geç ──────────────────
+        InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const RoleSelectionScreen(),
               ),
-              const SizedBox(height: AppTheme.space2),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'En iyi %100\'lik dilimdesin',
-                  style: GoogleFonts.plusJakartaSans(
-                    color: AppTheme.successGreen,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+            );
+          },
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.space4,
+              vertical: AppTheme.space3,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E1736),
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              border: Border.all(
+                color: AppTheme.primaryPurple.withValues(alpha: 0.35),
+                width: 1.2,
               ),
-              const SizedBox(height: AppTheme.space2),
-              // İlerleme çubuğu
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: 0.1,
-                  minHeight: 6,
-                  backgroundColor: AppTheme.cardBackgroundAlt,
-                  color: AppTheme.primaryPurpleLight,
-                ),
-              ),
-              const SizedBox(height: AppTheme.space4),
-              Text(
-                'Bugün 100 puan daha kazanabilirsin\nİş alma ihtimalinizi artırmak için bunları yapın',
-                style: GoogleFonts.plusJakartaSans(
-                  color: AppTheme.textMuted,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: AppTheme.space3),
-              // Aksiyon butonu
-              InkWell(
-                onTap: () => _showInfoSnack('Manuel rota bildirimi oluşturuldu!'),
-                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTheme.space3,
-                    vertical: AppTheme.space2,
-                  ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: AppTheme.cardBackgroundAlt,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                    border: Border.all(
-                      color: AppTheme.primaryPurpleLight.withValues(alpha: 0.3),
-                      width: 1,
-                    ),
+                    color: AppTheme.primaryPurple.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: const Icon(
+                    Icons.business_center_rounded,
+                    color: AppTheme.primaryPurpleLight,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: AppTheme.space3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryPurpleDark,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '+20',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      Text(
+                        'Yük Veren misiniz?',
+                        style: GoogleFonts.outfit(
+                          color: AppTheme.textLight,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: AppTheme.space2),
+                      const SizedBox(height: 1),
                       Text(
-                        'Manuel bildirim oluştur',
+                        'Komisyoncu veya fabrika olarak yük ilanı yayınlayın',
                         style: GoogleFonts.plusJakartaSans(
-                          color: AppTheme.textLight,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textMuted,
+                          fontSize: 11.5,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  color: AppTheme.textDim,
+                  size: 14,
+                ),
+              ],
+            ),
           ),
         ),
 
-        const SizedBox(height: AppTheme.space5),
+        const SizedBox(height: AppTheme.space4),
 
         // ─── Menü Listesi ──────────────────────────────────────────
-        Container(
-          decoration: BoxDecoration(
-            color: AppTheme.cardBackground,
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            border: Border.all(color: AppTheme.divider, width: 1.2),
-          ),
-          child: Column(
+        Material(
+          color: AppTheme.cardBackground,
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              border: Border.all(color: AppTheme.divider, width: 1.2),
+            ),
+            child: Column(
             children: [
               _MenuItem(
                 icon: Icons.description_outlined,
@@ -391,21 +486,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _MenuItem(
                 icon: Icons.notifications_none_rounded,
                 title: 'Bildirimlerim',
-                onTap: () => _showInfoSnack('Bildirim geçmişi'),
+                onTap: () => NotificationsSheet.show(context),
               ),
               const Divider(color: AppTheme.divider, height: 1),
               _MenuItem(
                 icon: Icons.bar_chart_rounded,
                 title: 'Yoğun Saatler',
-                badgeText: 'YENİ',
-                onTap: () => _showInfoSnack('Yoğun saatler analizi'),
+                badgeText: 'CANLI',
+                onTap: _openPeakHoursSheet,
               ),
               const Divider(color: AppTheme.divider, height: 1),
               _MenuItem(
                 icon: Icons.shield_outlined,
                 title: 'İndirimli Sigorta',
-                badgeText: 'YENİ',
-                onTap: () => _showInfoSnack('Sigorta fırsatları'),
+                badgeText: 'FIRSAT',
+                onTap: _openInsuranceSheet,
               ),
               const Divider(color: AppTheme.divider, height: 1),
               _MenuItem(
@@ -413,9 +508,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: 'Ayarlar',
                 onTap: _openSettings,
               ),
+              const Divider(color: AppTheme.divider, height: 1),
+              _MenuItem(
+                icon: Icons.logout_rounded,
+                title: 'Çıkış Yap',
+                titleColor: AppTheme.errorRed,
+                iconColor: AppTheme.errorRed,
+                onTap: _logout,
+              ),
             ],
           ),
         ),
+      ),
       ],
     );
   }
@@ -426,24 +530,28 @@ class _MenuItem extends StatelessWidget {
   final String title;
   final String? badgeText;
   final VoidCallback onTap;
+  final Color? titleColor;
+  final Color? iconColor;
 
   const _MenuItem({
     required this.icon,
     required this.title,
     this.badgeText,
     required this.onTap,
+    this.titleColor,
+    this.iconColor,
   });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon, color: AppTheme.textLight, size: 20),
+      leading: Icon(icon, color: iconColor ?? AppTheme.textLight, size: 20),
       title: Row(
         children: [
           Text(
             title,
             style: GoogleFonts.plusJakartaSans(
-              color: AppTheme.textLight,
+              color: titleColor ?? AppTheme.textLight,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -1015,6 +1123,444 @@ class _DocumentsVerificationSheetState extends State<_DocumentsVerificationSheet
           ),
         ),
       ],
+    );
+  }
+}
+
+// ─── Yoğun Saatler Analiz Sayfası (Peak Hours Sheet) ─────────────────────────
+
+class _PeakHoursSheet extends StatelessWidget {
+  const _PeakHoursSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+        border: Border(
+          top: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          left: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          right: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+        ),
+      ),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.space5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryYellow.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.bar_chart_rounded,
+                      color: AppTheme.primaryYellow,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Yük Paylaşım Yoğunluğu',
+                          style: GoogleFonts.outfit(
+                            color: AppTheme.textLight,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'WhatsApp lojistik gruplarının en aktif saatleri',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: AppTheme.textDim,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: AppTheme.divider, height: 1),
+              const SizedBox(height: 16),
+              _buildHourCard(
+                time: '09:00 - 11:30',
+                title: 'Sabah Fabrika & Depo Çıkışları',
+                desc: 'Günün en yoğun dönemi. Fabrikaların araç aradığı, yüklerin en hızlı bağlandığı saat dilimi.',
+                ratio: 0.90,
+                percentage: '%45 Yük Hacmi',
+                color: AppTheme.primaryYellow,
+                badge: 'ZİRVE SAAT',
+              ),
+              const SizedBox(height: 12),
+              _buildHourCard(
+                time: '14:00 - 17:30',
+                title: 'Öğleden Sonra Sevk & Ertesi Gün Araçları',
+                desc: 'Ertesi güne kalan araç tamamlama ve akşam yola çıkacak ana hat yüklerinin paylaşıldığı zaman dilimi.',
+                ratio: 0.80,
+                percentage: '%40 Yük Hacmi',
+                color: AppTheme.nearbyBlue,
+                badge: 'YÜKSEK',
+              ),
+              const SizedBox(height: 12),
+              _buildHourCard(
+                time: '20:00 - 22:30',
+                title: 'Akşam Acil Dönüş & Nöbetçi Yüklemeler',
+                desc: 'Gece acil yüklemeler ve dönüş arayan tırlar için yüksek navlunlu fırsat paylaşımları.',
+                ratio: 0.35,
+                percentage: '%15 Yük Hacmi',
+                color: AppTheme.primaryPurpleLight,
+                badge: 'ACİL',
+              ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(AppTheme.space4),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryYellow.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  border: Border.all(
+                    color: AppTheme.primaryYellow.withValues(alpha: 0.3),
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.lightbulb_outline_rounded,
+                      color: AppTheme.primaryYellow,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'İpucu: Bildirimlerinizi açık tuttuğunuzda sabah 09:00-11:30 ve öğleden sonra 14:00-17:30 aralığında gelen yükleri 2-3 dakika içinde yakalayabilir, boş dönme riskini sıfıra indirebilirsiniz.',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textMuted,
+                          fontSize: 12.5,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              SolidButton(
+                label: 'Tamam, Anladım',
+                icon: Icons.check_circle_outline_rounded,
+                onTap: () => Navigator.pop(context),
+              ),
+              SizedBox(height: 36 + MediaQuery.of(context).padding.bottom),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHourCard({
+    required String time,
+    required String title,
+    required String desc,
+    required double ratio,
+    required String percentage,
+    required Color color,
+    required String badge,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackgroundAlt,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: AppTheme.divider, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.access_time_filled_rounded, color: color, size: 16),
+              const SizedBox(width: 6),
+              Text(
+                time,
+                style: GoogleFonts.outfit(
+                  color: AppTheme.textLight,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
+                ),
+                child: Text(
+                  badge,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            style: GoogleFonts.plusJakartaSans(
+              color: AppTheme.textLight,
+              fontWeight: FontWeight.w600,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            desc,
+            style: GoogleFonts.plusJakartaSans(
+              color: AppTheme.textDim,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    backgroundColor: AppTheme.cardBorder,
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                    minHeight: 6,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                percentage,
+                style: GoogleFonts.plusJakartaSans(
+                  color: AppTheme.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── İndirimli Sigorta Fırsatları (Insurance Sheet) ──────────────────────────
+
+class _InsuranceSheet extends StatelessWidget {
+  const _InsuranceSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+        border: Border(
+          top: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          left: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          right: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+        ),
+      ),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.space5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: AppTheme.successGreen.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.shield_outlined,
+                      color: AppTheme.successGreen,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'İndirimli Taşıyıcı Sigortası',
+                          style: GoogleFonts.outfit(
+                            color: AppTheme.textLight,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'YükBul üyelerine özel avantajlı poliçeler',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: AppTheme.textDim,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: AppTheme.divider, height: 1),
+              const SizedBox(height: 16),
+              _buildInsuranceCard(
+                icon: Icons.local_shipping_outlined,
+                title: 'Emtia & Taşıyıcı Sorumluluk (CMR)',
+                desc: 'Taşıdığınız yük için kaza, çalınma ve hasar risklerine karşı tam teminat. Üyelerimize %25 indirimli.',
+                badge: '%25 İndirim',
+              ),
+              const SizedBox(height: 12),
+              _buildInsuranceCard(
+                icon: Icons.build_circle_outlined,
+                title: 'Çekici & 7/24 Yol Yardım Paketi',
+                desc: 'Türkiye geneli arıza ve kaza anında anında tır/çekici kurtarma hizmeti ve konaklama desteği.',
+                badge: 'Özel Tarife',
+              ),
+              const SizedBox(height: 20),
+              SolidButton(
+                label: 'Kapat',
+                icon: Icons.close_rounded,
+                background: AppTheme.cardBackgroundAlt,
+                foreground: AppTheme.textLight,
+                onTap: () => Navigator.pop(context),
+              ),
+              SizedBox(height: 36 + MediaQuery.of(context).padding.bottom),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInsuranceCard({
+    required IconData icon,
+    required String title,
+    required String desc,
+    required String badge,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackgroundAlt,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: AppTheme.divider, width: 1.2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppTheme.successGreen.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+            child: Icon(icon, color: AppTheme.successGreen, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textLight,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppTheme.successGreen.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      ),
+                      child: Text(
+                        badge,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.successGreen,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  desc,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppTheme.textDim,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -24,7 +24,7 @@ const BODY_KEYWORDS =
   /\b(?:tenteli|kapali|acik|frigo|damper|lowbed|sal|dorse|silobas|rulo|palet|konteyner|sac)\b/;
 
 export function looksLikeLoad(text: string): boolean {
-  if (!text || text.length < 20) return false;
+  if (!text || text.length < 10) return false;
   const t = normalize(text);
 
   const cityHits = t.match(CITY_PATTERN) || [];

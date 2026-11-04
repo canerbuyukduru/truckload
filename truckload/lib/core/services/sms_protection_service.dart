@@ -33,9 +33,21 @@ class SmsProtectionService {
   static const int kMaxSmsPerDeviceDaily = 8;
   static const int kFreezeMinutes = 15;
 
+  /// Test aşamasında SMS limitlerini kaldırmak için bayrak.
+  /// false olduğunda tüm limit kontrolleri ve dondurmalar devre dışı kalır.
+  static bool isLimitEnabled = false;
+
   // SMS gönderilip gönderilemeyeceğini denetler
   Future<SmsProtectionResult> canSendSms(String phone) async {
     final prefs = await SharedPreferences.getInstance();
+
+    // Test modunda limitler kapalı — eski dondurma ve geçmiş kayıtlarını da temizle
+    if (!isLimitEnabled) {
+      await prefs.remove(_kFreezeUntil);
+      await prefs.remove(_kSmsHistory);
+      return const SmsProtectionResult(allowed: true);
+    }
+
     final now = DateTime.now().millisecondsSinceEpoch;
 
     // 1. Dondurma kontrolü (Freeze)
@@ -94,6 +106,7 @@ class SmsProtectionService {
 
   // Başarılı SMS gönderimini kaydeder
   Future<void> recordSmsSent(String phone) async {
+    if (!isLimitEnabled) return;
     final prefs = await SharedPreferences.getInstance();
     final normalized = phone.replaceAll(RegExp(r'\D'), '');
     final history = await _getValidHistory();

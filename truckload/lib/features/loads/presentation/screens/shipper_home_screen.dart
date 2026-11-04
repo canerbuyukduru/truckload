@@ -4,7 +4,10 @@
 // "+ Yeni İlan Oluştur" butonu, sekme geçişleri ve ilan paylaşma formu.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import '../../../../core/models/city_model.dart';
 import '../../../../core/models/load_model.dart';
 import '../../../../core/services/auth_service.dart';
@@ -37,6 +40,7 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen>
   int _totalCount = 0;
   int _completedCount = 0;
   int _cancelledCount = 0;
+  DateTime? _lastBackPressTime;
 
   @override
   void initState() {
@@ -87,6 +91,23 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen>
     }
   }
 
+  Future<void> _openVoicePostSheet() async {
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AiVoicePostLoadSheet(
+        onSwitchToManual: () {
+          Navigator.pop(context);
+          _openPostSheet();
+        },
+      ),
+    );
+    if (result == true) {
+      _refresh();
+    }
+  }
+
   Future<void> _logout() async {
     await _auth.logout();
     await UserService().resetRole();
@@ -100,25 +121,48 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.bgSurface,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: AppTheme.bgGradient,
-        ),
-        child: SafeArea(
-          child: RefreshIndicator(
-            color: AppTheme.primaryPurpleLight,
-            backgroundColor: AppTheme.cardBackground,
-            onRefresh: _refresh,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppTheme.space5,
-                AppTheme.space3,
-                AppTheme.space5,
-                100,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        final now = DateTime.now();
+        if (_lastBackPressTime == null ||
+            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+          _lastBackPressTime = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Çıkmak için tekrar geri basın'),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: AppTheme.cardBackgroundAlt,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
               ),
-              children: [
+            ),
+          );
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.bgSurface,
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: AppTheme.bgGradient,
+          ),
+          child: SafeArea(
+            child: RefreshIndicator(
+              color: AppTheme.primaryPurpleLight,
+              backgroundColor: AppTheme.cardBackground,
+              onRefresh: _refresh,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppTheme.space5,
+                  AppTheme.space3,
+                  AppTheme.space5,
+                  100,
+                ),
+                children: [
                 // ─── Üst Bar (Navbar): "Merhaba!" + Bildirimler + Çıkış ───
                 _buildTopBar(),
 
@@ -259,7 +303,7 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen>
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _openPostSheet,
+        onPressed: _openVoicePostSheet,
         backgroundColor: AppTheme.primaryPurple,
         elevation: 6,
         child: const Icon(
@@ -268,7 +312,8 @@ class _ShipperHomeScreenState extends State<ShipperHomeScreen>
           size: 24,
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildTopBar() {
@@ -834,3 +879,670 @@ class _PostLoadSheetState extends State<_PostLoadSheet> {
     );
   }
 }
+
+// ─── Yapay Zeka Sesli İlan Asistanı Sheet'i ───────────────────────────────────
+
+class _AiVoicePostLoadSheet extends StatefulWidget {
+  final VoidCallback? onSwitchToManual;
+
+  const _AiVoicePostLoadSheet({this.onSwitchToManual});
+
+  @override
+  State<_AiVoicePostLoadSheet> createState() => _AiVoicePostLoadSheetState();
+}
+
+class _AiVoicePostLoadSheetState extends State<_AiVoicePostLoadSheet> {
+  final SpeechToText _speech = SpeechToText();
+  final CityService _cities = CityService();
+  final TextEditingController _textCtrl = TextEditingController();
+
+  bool _isListening = false;
+  bool _speechAvailable = false;
+  bool _isLoading = false;
+
+  City? _origin;
+  City? _destination;
+  VehicleType _vehicle = VehicleType.tir;
+  BodyType _body = BodyType.tenteli;
+  double? _tonnage;
+  String? _price;
+  String? _commodity;
+  String? _missingNotice;
+
+  @override
+  void initState() {
+    super.initState();
+    _initSpeech();
+  }
+
+  @override
+  void dispose() {
+    _speech.stop();
+    _textCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initSpeech() async {
+    try {
+      _speechAvailable = await _speech.initialize(
+        onError: (err) {
+          if (mounted) setState(() => _isListening = false);
+        },
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted) {
+            setState(() => _isListening = false);
+            _analyzeText(_textCtrl.text);
+          }
+        },
+      );
+      if (mounted) setState(() {});
+      // Açılışta otomatik dinlemeyi başlat
+      if (_speechAvailable) {
+        _startListening();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _speechAvailable = false);
+    }
+  }
+
+  Future<void> _startListening() async {
+    final status = await Permission.microphone.request();
+    if (status != PermissionStatus.granted) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sesli ilan girebilmek için mikrofon izni gereklidir.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      _analyzeText(_textCtrl.text);
+      return;
+    }
+
+    setState(() => _isListening = true);
+
+    await _speech.listen(
+      onResult: (res) {
+        if (!mounted) return;
+        setState(() {
+          _textCtrl.text = res.recognizedWords;
+        });
+        if (res.finalResult) {
+          _analyzeText(res.recognizedWords);
+        }
+      },
+    );
+  }
+
+  void _analyzeText(String text) {
+    if (text.trim().isEmpty) return;
+
+    final lower = text.toLowerCase();
+
+    // 1. Şehir Tespiti
+    final detected = _cities.findCitiesInText(text);
+
+    if (detected.length >= 2) {
+      _origin = detected[0];
+      _destination = detected[1];
+    } else if (detected.length == 1) {
+      final c = detected[0];
+      // Çıkış veya varış takısı kontrolü
+      final isFrom = lower.contains('${c.name.toLowerCase()}\'den') ||
+          lower.contains('${c.name.toLowerCase()}den') ||
+          lower.contains('${c.name.toLowerCase()}\'dan') ||
+          lower.contains('${c.name.toLowerCase()}dan') ||
+          lower.contains('çıkış');
+
+      final isTo = lower.contains('${c.name.toLowerCase()}\'ye') ||
+          lower.contains('${c.name.toLowerCase()}ye') ||
+          lower.contains('${c.name.toLowerCase()}\'ya') ||
+          lower.contains('${c.name.toLowerCase()}ya') ||
+          lower.contains('${c.name.toLowerCase()}\'e') ||
+          lower.contains('${c.name.toLowerCase()}e') ||
+          lower.contains('varış') ||
+          lower.contains('teslim');
+
+      if (isTo) {
+        _destination = c;
+      } else if (isFrom) {
+        _origin = c;
+      } else {
+        if (_origin == null) {
+          _origin = c;
+        } else {
+          _destination = c;
+        }
+      }
+    }
+
+    // 2. Araç Tipi Tespiti
+    if (lower.contains('kırkayak') || lower.contains('kamyon') || lower.contains('10 teker')) {
+      _vehicle = VehicleType.kamyon;
+    } else if (lower.contains('kamyonet') || lower.contains('panelvan') || lower.contains('minivan')) {
+      _vehicle = VehicleType.kamyonet;
+    } else if (lower.contains('çekici')) {
+      _vehicle = VehicleType.cekici;
+    } else if (lower.contains('tır') || lower.contains('tir') || lower.contains('dorse')) {
+      _vehicle = VehicleType.tir;
+    }
+
+    // 3. Kasa Tipi Tespiti
+    if (lower.contains('frigo') || lower.contains('soğutuculu') || lower.contains('termokin')) {
+      _body = BodyType.frigo;
+    } else if (lower.contains('damper')) {
+      _body = BodyType.damper;
+    } else if (lower.contains('açık') || lower.contains('sal') || lower.contains('kapaklı')) {
+      _body = BodyType.acik;
+    } else if (lower.contains('kapalı') || lower.contains('kutu')) {
+      _body = BodyType.kapali;
+    } else if (lower.contains('lowbed') || lower.contains('lobet')) {
+      _body = BodyType.lowbed;
+    } else if (lower.contains('silobas')) {
+      _body = BodyType.diger;
+    } else if (lower.contains('tenteli') || lower.contains('tente')) {
+      _body = BodyType.tenteli;
+    }
+
+    // 4. Tonaj Tespiti
+    final tonMatch = RegExp(r'(\d+(?:[.,]\d+)?)\s*(?:ton|tonluk|t|kg|kilo)\b').firstMatch(lower);
+    if (tonMatch != null) {
+      final rawNum = tonMatch.group(1)!.replaceAll(',', '.');
+      final val = double.tryParse(rawNum);
+      if (val != null) {
+        if (lower.contains('kg') || lower.contains('kilo') || val >= 100) {
+          _tonnage = double.parse((val / 1000).toStringAsFixed(2));
+        } else {
+          _tonnage = val;
+        }
+      }
+    }
+
+    // 5. Fiyat Tespiti
+    final priceMatch = RegExp(r'(\d{1,3}(?:\.\d{3})*|\d+)\s*(?:bin)?\s*(?:tl|lira|₺)').firstMatch(lower);
+    if (priceMatch != null) {
+      String p = priceMatch.group(0)!;
+      if (lower.contains('bin') && !p.contains('000')) {
+        final digits = p.replaceAll(RegExp(r'\D'), '');
+        p = '$digits.000 TL';
+      }
+      _price = p.toUpperCase();
+    }
+
+    // 6. Yük Cinsi / Emtia
+    final keywords = ['palet', 'demir', 'çimento', 'mısır', 'buğday', 'küspe', 'gıda', 'koli', 'mobilya', 'tekstil', 'sac'];
+    for (final kw in keywords) {
+      if (lower.contains(kw)) {
+        _commodity = kw.toUpperCase();
+        break;
+      }
+    }
+
+    // 7. Eksik Alan Denetimi
+    if (_origin == null && _destination == null) {
+      _missingNotice = '📍 Çıkış ve varış illerini algılayamadım. Lütfen "İstanbul\'dan Ankara\'ya" şeklinde rotayı belirtin.';
+    } else if (_origin == null) {
+      _missingNotice = '📍 Yükün nereden yükleneceğini (çıkış ilini) lütfen söyleyin.';
+    } else if (_destination == null) {
+      _missingNotice = '🏁 Yükün nereye teslim edileceğini (varış ilini) lütfen söyleyin.';
+    } else {
+      _missingNotice = null;
+    }
+
+    setState(() {});
+  }
+
+  String _vehicleName(VehicleType v) {
+    switch (v) {
+      case VehicleType.tir: return 'Tır';
+      case VehicleType.kamyon: return 'Kamyon';
+      case VehicleType.kamyonet: return 'Kamyonet';
+      case VehicleType.kirkayak: return 'Kırkayak';
+      case VehicleType.minivan: return 'Minivan';
+      case VehicleType.panelvan: return 'Panelvan';
+      case VehicleType.frigo: return 'Frigo';
+      case VehicleType.cekici: return 'Çekici';
+      case VehicleType.diger: return 'Diğer';
+    }
+  }
+
+  String _bodyName(BodyType b) {
+    switch (b) {
+      case BodyType.tenteli: return 'Tenteli';
+      case BodyType.kapali: return 'Kapalı Kasa';
+      case BodyType.acik: return 'Açık Kasa';
+      case BodyType.frigo: return 'Frigo';
+      case BodyType.damper: return 'Damper';
+      case BodyType.lowbed: return 'Lowbed';
+      case BodyType.sal: return 'Sal Dorse';
+      case BodyType.diger: return 'Diğer';
+    }
+  }
+
+  Future<void> _submitVoiceLoad() async {
+    if (_origin == null || _destination == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lütfen en az çıkış ve varış illerini belirtin.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    final phone = AuthService().currentPhoneNumber;
+    final desc = _textCtrl.text.trim();
+
+    await LoadService.active().addLoad(
+      originCity: _origin!.name,
+      destinationCity: _destination!.name,
+      vehicleType: _vehicle,
+      bodyType: _body,
+      tonnage: _tonnage,
+      price: _price,
+      paymentType: PaymentType.pesin,
+      contactPhone: phone,
+      rawText: desc.isNotEmpty ? desc : 'Sesli asistan ile oluşturulan yük ilanı.',
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    Navigator.pop(context, true);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('✅ ${_origin!.name} ➔ ${_destination!.name} ilanınız yayınlandı!'),
+        backgroundColor: AppTheme.primaryPurpleDark,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final isReady = _origin != null && _destination != null;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
+        border: Border(
+          top: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          left: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+          right: BorderSide(color: AppTheme.cardBorder, width: 1.5),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        AppTheme.space5,
+        AppTheme.space3,
+        AppTheme.space5,
+        AppTheme.space5 + bottomInset,
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Drag Handle
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppTheme.space3),
+
+              // Başlık & Manuel Buton
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(AppTheme.space2),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryPurpleLight.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    ),
+                    child: const Icon(
+                      Icons.tips_and_updates_rounded,
+                      color: AppTheme.primaryPurpleLight,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: AppTheme.space3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sesli İlan Asistanı',
+                          style: GoogleFonts.outfit(
+                            color: AppTheme.textLight,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'Konuşarak hızlıca yük ilanı oluşturun',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: AppTheme.textDim,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: widget.onSwitchToManual,
+                    icon: const Icon(Icons.edit_note_rounded, size: 16),
+                    label: const Text('Form'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.primaryPurpleLight,
+                      textStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: AppTheme.space4),
+
+              // ─── Mikrofon Butonu ve Dinleme Durumu ──────────────────
+              Center(
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onTap: _startListening,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _isListening
+                              ? AppTheme.primaryPurpleLight
+                              : AppTheme.primaryPurpleDark,
+                          boxShadow: [
+                            BoxShadow(
+                              color: (_isListening
+                                      ? AppTheme.primaryPurpleLight
+                                      : AppTheme.primaryPurpleDark)
+                                  .withValues(alpha: _isListening ? 0.6 : 0.25),
+                              blurRadius: _isListening ? 24 : 10,
+                              spreadRadius: _isListening ? 4 : 1,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                          color: Colors.white,
+                          size: 36,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.space2 + 2),
+                    Text(
+                      _isListening
+                          ? 'Dinliyorum... Lütfen konuşun'
+                          : 'Mikrofona dokunup ilanınızı söyleyin',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: _isListening ? AppTheme.primaryPurpleLight : AppTheme.textMuted,
+                        fontSize: 13,
+                        fontWeight: _isListening ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                    Text(
+                      'Örn: "İstanbul\'dan Ankara\'ya 24 ton tenteli tır 25 bin TL"',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.textDim,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: AppTheme.space3),
+
+              // ─── Canlı Ses Metni ve Düzenleme Alanı ──────────────────
+              Container(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBackgroundAlt,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  border: Border.all(color: AppTheme.divider, width: 1),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.space3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _textCtrl,
+                        maxLines: 2,
+                        minLines: 1,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textLight,
+                          fontSize: 13,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: 'Söyledikleriniz burada görünecek (düzenleyebilirsiniz)...',
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onChanged: (val) => _analyzeText(val),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.auto_fix_high_rounded, color: AppTheme.primaryPurpleLight, size: 20),
+                      tooltip: 'Metni Çözümle',
+                      onPressed: () => _analyzeText(_textCtrl.text),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: AppTheme.space3),
+
+              // ─── Yapay Zeka Eksik Bildirimi & Yönlendirme ────────────
+              if (_missingNotice != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.space3,
+                    vertical: AppTheme.space2 + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.warningOrange.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    border: Border.all(
+                      color: AppTheme.warningOrange.withValues(alpha: 0.4),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.assistant_rounded,
+                        color: AppTheme.warningOrange,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppTheme.space2),
+                      Expanded(
+                        child: Text(
+                          _missingNotice!,
+                          style: GoogleFonts.plusJakartaSans(
+                            color: const Color(0xFFFDBA74),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppTheme.space3),
+              ],
+
+              // ─── Anlaşılan İlan Önizleme Kartı ──────────────────────
+              if (_origin != null || _destination != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(AppTheme.space3 + 2),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBackgroundAlt,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    border: Border.all(
+                      color: isReady
+                          ? AppTheme.primaryPurpleLight.withValues(alpha: 0.4)
+                          : AppTheme.divider,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.check_circle_rounded,
+                              color: AppTheme.successGreen, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Algılanan İlan Bilgileri',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: AppTheme.textLight,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppTheme.space2),
+                      // Rota
+                      Row(
+                        children: [
+                          const Icon(Icons.route_rounded,
+                              size: 15, color: AppTheme.primaryPurpleLight),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Rota: ',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: AppTheme.textDim,
+                              fontSize: 12,
+                            ),
+                          ),
+                          Text(
+                            '${_origin?.name ?? "— (Eksik)"} ➔ ${_destination?.name ?? "— (Eksik)"}',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: isReady ? Colors.white : AppTheme.warningOrange,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      // Araç & Kasa
+                      Row(
+                        children: [
+                          const Icon(Icons.local_shipping_outlined,
+                              size: 15, color: AppTheme.primaryPurpleLight),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Araç: ${_vehicleName(_vehicle)} • ${_bodyName(_body)}',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: AppTheme.textLight,
+                              fontSize: 12,
+                            ),
+                          ),
+                          if (_commodity != null) ...[
+                            Text(
+                              ' • $_commodity',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: AppTheme.primaryYellow,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      // Tonaj & Fiyat
+                      Row(
+                        children: [
+                          const Icon(Icons.scale_rounded,
+                              size: 15, color: AppTheme.primaryPurpleLight),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Tonaj: ${_tonnage != null ? "$_tonnage Ton" : "Belirtilmemiş"}',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: AppTheme.textDim,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (_price != null)
+                            Text(
+                              _price!,
+                              style: GoogleFonts.outfit(
+                                color: AppTheme.successGreen,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppTheme.space4),
+              ],
+
+              // ─── Aksiyon Butonu ────────────────────────────────────
+              ElevatedButton.icon(
+                onPressed: _isLoading ? null : (isReady ? _submitVoiceLoad : _startListening),
+                icon: Icon(
+                  isReady ? Icons.check_circle_rounded : Icons.mic_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _isLoading
+                      ? 'Yayınlanıyor...'
+                      : (isReady ? 'İlanı Onayla ve Yayınla' : 'Eksik Bilgileri Söyle'),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isReady ? AppTheme.primaryPurple : AppTheme.primaryPurpleDark,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                  elevation: 4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

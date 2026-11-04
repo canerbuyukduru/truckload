@@ -6,38 +6,55 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/models/load_model.dart';
 import '../../../../core/services/anti_scraping_service.dart';
+import '../../../../core/services/auth_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/solid_button.dart';
+import '../../../auth/presentation/quick_phone_auth_sheet.dart';
+import '../screens/load_detail_screen.dart';
 
 class LoadCard extends StatelessWidget {
   final Load load;
   final bool isNearby;
+  final bool showStatusReport;
 
   const LoadCard({
     super.key,
     required this.load,
     this.isNearby = false,
+    this.showStatusReport = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: AppTheme.cardBackground,
-      margin: const EdgeInsets.symmetric(
-        horizontal: AppTheme.space4,
-        vertical: AppTheme.space2 + 2,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        side: const BorderSide(color: AppTheme.divider, width: 1.2),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.space4),
-        child: Column(
+    return SolidPressable(
+      onTap: () => LoadDetailScreen.open(context, load),
+      scaleDown: 0.98,
+      child: Card(
+        color: AppTheme.cardBackground,
+        margin: const EdgeInsets.symmetric(
+          horizontal: AppTheme.space4,
+          vertical: AppTheme.space2 + 2,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: const BorderSide(color: AppTheme.divider, width: 1.2),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppTheme.space4),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ─── Üst satır: badge'ler + ilan durumu + zaman damgası ─────────────
             Row(
               children: [
+                if (load.isUrgent) ...[
+                  const _StatusBadge(
+                    label: 'ACİL YÜK',
+                    icon: Icons.bolt_rounded,
+                    color: Color(0xFFEF4444),
+                  ),
+                  const SizedBox(width: AppTheme.space2),
+                ],
                 if (load.source == LoadSource.whatsapp)
                   const _StatusBadge(
                     label: 'WhatsApp İlanı',
@@ -54,8 +71,10 @@ class LoadCard extends StatelessWidget {
                   ),
                 ],
                 const Spacer(),
-                _FreshnessReportButton(load: load),
-                const SizedBox(width: AppTheme.space2),
+                if (showStatusReport) ...[
+                  _FreshnessReportButton(load: load),
+                  const SizedBox(width: AppTheme.space2),
+                ],
                 const Icon(
                   Icons.access_time_rounded,
                   size: 13,
@@ -223,7 +242,7 @@ class LoadCard extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.space3),
             // ─── Numara Maskesi & Saatlik Güvenlik Kotası (Anti-Scraping) ──
-            if (load.contactPhone.isNotEmpty) ...[
+            if (load.allPhones.isNotEmpty) ...[
               Row(
                 children: [
                   const Icon(
@@ -233,7 +252,7 @@ class LoadCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    'İletişim: ${AntiScrapingService().maskPhoneNumber(load.contactPhone)}',
+                    'İletişim: ${AntiScrapingService().maskPhoneNumber(load.allPhones.first)}',
                     style: GoogleFonts.plusJakartaSans(
                       color: AppTheme.textDim,
                       fontSize: 11.5,
@@ -262,13 +281,15 @@ class LoadCard extends StatelessWidget {
             const Divider(color: AppTheme.divider, height: 1),
             const SizedBox(height: AppTheme.space3),
             // ─── Action Butonları ─────────────────────────────────
-            if (load.contactPhone.isNotEmpty) ...[
+            if (load.allPhones.isNotEmpty) ...[
               Row(
                 children: [
                   Expanded(
                     flex: 1,
                     child: _ActionButton(
-                      label: 'Hemen Ara',
+                      label: load.allPhones.length > 1
+                          ? 'Ara (${load.allPhones.length} No)'
+                          : 'Hemen Ara',
                       icon: Icons.phone_in_talk_rounded,
                       background: AppTheme.primaryYellow,
                       foreground: AppTheme.primaryBlack,
@@ -289,15 +310,31 @@ class LoadCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (load.contactPhones.length > 1) ...[
+              if (load.allPhones.length > 1) ...[
                 const SizedBox(height: AppTheme.space2),
-                Center(
-                  child: Text(
-                    '+${load.contactPhones.length - 1} alternatif numara kayıtlı',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: AppTheme.textDim,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                InkWell(
+                  onTap: () => _showPhonePicker(context, action: _call),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.call_split_rounded,
+                          size: 13,
+                          color: AppTheme.primaryYellow,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${load.allPhones.length} farklı arama numarası var (seçmek için dokunun)',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: AppTheme.primaryYellow,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -333,16 +370,71 @@ class LoadCard extends StatelessWidget {
                   ],
                 ),
               ),
+
+            // ─── Yol Haritası & İlan Detayı Butonu ────────────────
+            const SizedBox(height: AppTheme.space3),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.space3 + 2,
+                vertical: AppTheme.space2 + 2,
+              ),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryPurpleLight.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                border: Border.all(
+                  color: AppTheme.primaryPurpleLight.withValues(alpha: 0.35),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.map_rounded,
+                    size: 15,
+                    color: AppTheme.primaryYellow,
+                  ),
+                  const SizedBox(width: AppTheme.space2),
+                  Expanded(
+                    child: Text(
+                      'A ➔ B Yol Haritası & Orijinal Mesajı Gör',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppTheme.textLight,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 12,
+                    color: AppTheme.primaryYellow,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 
   Future<void> _showPhonePicker(
     BuildContext context, {
     required Future<void> Function(BuildContext, String) action,
   }) async {
+    // ─── Misafir Modu Kontrolü: Yük verenle iletişim için tek seferlik telefon doğrulaması ───
+    if (!AuthService().isLoggedIn) {
+      final loggedIn = await QuickPhoneAuthSheet.show(
+        context,
+        title: 'Yük Sahibini Aramak İçin',
+        reason: 'Yük verenle doğrudan ve güvenli iletişim kurabilmek için lütfen telefon numaranızı girin.',
+        actionLabel: 'Onayla ve Devam Et',
+      );
+      if (!loggedIn || !context.mounted) return;
+    }
+
     // ─── Anti-Scraping / Bot Kotası Kontrolü ─────────────────────
     final allowed = await AntiScrapingService().canRevealContact();
     if (!allowed) {
@@ -395,9 +487,9 @@ class LoadCard extends StatelessWidget {
       return;
     }
 
-    final phones = load.contactPhones.isNotEmpty
-        ? load.contactPhones
-        : [load.contactPhone];
+    final phones = load.allPhones;
+    if (phones.isEmpty) return;
+
     if (phones.length == 1) {
       await AntiScrapingService().recordReveal(phones.first);
       if (context.mounted) {
@@ -409,73 +501,154 @@ class LoadCard extends StatelessWidget {
     final selected = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: AppTheme.cardBackground,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusXl)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppTheme.space5,
-                AppTheme.space4,
-                AppTheme.space5,
-                AppTheme.space2,
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.phone_rounded,
-                    color: AppTheme.primaryYellow,
-                    size: 22,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTheme.space5,
+                    AppTheme.space4,
+                    AppTheme.space5,
+                    AppTheme.space2,
                   ),
-                  const SizedBox(width: AppTheme.space3),
-                  Text(
-                    'İletişim Numarasını Seçin',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.textLight,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryYellow.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.phone_rounded,
+                          color: AppTheme.primaryYellow,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: AppTheme.space3),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Aramak İstediğiniz Numarayı Seçin',
+                              style: GoogleFonts.outfit(
+                                color: AppTheme.textLight,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Bu ilanda ${phones.length} adet arama numarası kayıtlı',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: AppTheme.textDim,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const Divider(color: AppTheme.divider),
+                ...phones.asMap().entries.map(
+                  (entry) {
+                    final idx = entry.key + 1;
+                    final p = entry.value;
+                    final pretty = _formatPhonePretty(p);
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppTheme.space5,
+                        vertical: 2,
+                      ),
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryYellow.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppTheme.primaryYellow.withValues(alpha: 0.35),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            '$idx',
+                            style: GoogleFonts.outfit(
+                              color: AppTheme.primaryYellow,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        pretty,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textLight,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      subtitle: Text(
+                        idx == 1 ? 'Birincil Numara' : 'Alternatif Numara $idx',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: AppTheme.textDim,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryYellow,
+                          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.phone_in_talk_rounded,
+                              size: 14,
+                              color: AppTheme.primaryBlack,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Ara',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: AppTheme.primaryBlack,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(ctx, p),
+                    );
+                  },
+                ),
+                // 5. numara veya son numara altta sıkışmasın diye ekstra ferah boşluk (gap)
+                SizedBox(height: 36 + MediaQuery.of(ctx).padding.bottom),
+              ],
             ),
-            const Divider(color: AppTheme.divider),
-            ...phones.map(
-              (p) => ListTile(
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryYellow.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.phone_rounded,
-                    color: AppTheme.primaryYellow,
-                    size: 18,
-                  ),
-                ),
-                title: Text(
-                  p,
-                  style: GoogleFonts.plusJakartaSans(
-                    color: AppTheme.textLight,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                ),
-                trailing: const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  color: AppTheme.textDim,
-                  size: 14,
-                ),
-                onTap: () => Navigator.pop(ctx, p),
-              ),
-            ),
-            const SizedBox(height: AppTheme.space4),
-          ],
+          ),
         ),
       ),
     );
@@ -514,6 +687,16 @@ class LoadCard extends StatelessWidget {
         );
       }
     }
+  }
+
+  static String _formatPhonePretty(String p) {
+    final digits = p.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 11 && digits.startsWith('05')) {
+      return '${digits.substring(0, 4)} ${digits.substring(4, 7)} ${digits.substring(7, 9)} ${digits.substring(9)}';
+    } else if (digits.length == 10 && digits.startsWith('5')) {
+      return '0${digits.substring(0, 3)} ${digits.substring(3, 6)} ${digits.substring(6, 8)} ${digits.substring(8)}';
+    }
+    return p;
   }
 
   static String _formatTonnage(double t) {
@@ -776,37 +959,12 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ElevatedButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: background,
-          foregroundColor: foreground,
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: AppTheme.space3),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          ),
-          elevation: 2,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: foreground),
-            const SizedBox(width: AppTheme.space2),
-            Text(
-              label,
-              style: GoogleFonts.plusJakartaSans(
-                color: foreground,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SolidButton(
+      label: label,
+      icon: icon,
+      background: background,
+      foreground: foreground,
+      onTap: onTap,
     );
   }
 }

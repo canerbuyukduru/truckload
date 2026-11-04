@@ -1,0 +1,13 @@
+node_modules
+dist
+auth
+auth_backup
+logs
+.env
+.env.*
+*.log
+whatsapp_qr.*
+.git
+.gitignore
+test
+scripts

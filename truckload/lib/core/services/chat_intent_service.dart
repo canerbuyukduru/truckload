@@ -20,6 +20,7 @@ enum ChatIntent {
   latest,
   stats,
   filter,           // TIR / frigo / peşin gibi
+  setReturnAlarm,   // "Dönüş alarmı kur", "Bursa'ya alarm kur"
   smallTalk,
   unknown,
 }
@@ -84,6 +85,21 @@ class ChatIntentService {
       'ne yapiyor', 'ne yaparsin', 'menu',
     ])) {
       return const ChatQuery(intent: ChatIntent.help);
+    }
+
+    // Dönüş Alarmı Kur
+    if (_matchAny(lower, [
+      'donus alarmi', 'dönüş alarmı', 'alarm kur', 'alarmi kur', 'alarm olustur',
+      'donus yuku alarmi', 'dönüş yükü alarmı', 'donus icin alarm', 'dönüş için alarm',
+      'bana haber ver', 'yeni yuk bildirim', 'yeni yük bildirim', 'alarm',
+    ])) {
+      final cities = _cities.findCitiesInText(raw);
+      return ChatQuery(
+        intent: ChatIntent.setReturnAlarm,
+        origin: cities.isNotEmpty ? cities[0] : previous?.origin,
+        destination: cities.length > 1 ? cities[1] : previous?.destination,
+        rawText: raw,
+      );
     }
 
     // Yakınımdaki

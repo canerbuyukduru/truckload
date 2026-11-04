@@ -267,32 +267,27 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                   child: Column(
                     children: [
                       Container(
-                        width: 72,
-                        height: 72,
+                        width: 76,
+                        height: 76,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF261245), Color(0xFF140828)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: AppTheme.primaryPurpleLight.withValues(alpha: 0.5),
-                            width: 1.5,
+                            color: const Color(0xFFEAA638),
+                            width: 2,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: AppTheme.primaryPurple.withValues(alpha: 0.25),
-                              blurRadius: 20,
-                              offset: const Offset(0, 6),
+                              color: const Color(0xFFEAA638).withValues(alpha: 0.35),
+                              blurRadius: 18,
+                              offset: const Offset(0, 5),
                             ),
                           ],
                         ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.local_shipping_rounded,
-                          color: AppTheme.textLight,
-                          size: 34,
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/images/app_logo.png',
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppTheme.space3),

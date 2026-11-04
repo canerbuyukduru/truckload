@@ -25,6 +25,7 @@ export interface ParsedLoad {
   load_type?: string | null;           // "küspe", "mısır", "palet", "dondurma"
   pickup_date?: string | null;         // "yarın (perşembe)", "hemen"
   contact_phones?: string[] | null;    // ["05XX...", "05YY..."]
+  raw_text?: string | null;            // Bu ilana ait orijinal metin kesiti
 }
 
 /// Gemini / fast-parse çıktısı: bir mesajdan 0+ ilan.

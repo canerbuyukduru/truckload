@@ -2,7 +2,7 @@
 // WhatsApp DM → Regex filter → Gemini parse → Supabase insert.
 
 import 'dotenv/config';
-import { initSupabase } from './db.js';
+import { initSupabase, cleanExpiredLoads } from './db.js';
 import { startWhatsApp } from './wa.js';
 
 function requireEnv(key: string): string {
@@ -26,6 +26,12 @@ async function main(): Promise<void> {
   initSupabase(supabaseUrl, supabaseKey);
   console.log('[INIT] Supabase bağlandı');
   console.log(`[INIT] Gemini key sayısı: ${geminiKeys.length}`);
+
+  // Süresi geçmiş ilanları temizle ve periyodik olarak çalıştır
+  cleanExpiredLoads().catch(() => {});
+  setInterval(() => {
+    cleanExpiredLoads().catch(() => {});
+  }, 30 * 60 * 1000);
 
   await startWhatsApp({ authDir, geminiKeys });
   console.log('[INIT] WhatsApp başlatıldı — QR için konsolu izle');

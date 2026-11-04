@@ -164,6 +164,152 @@ class Load {
     }
   }
 
+  /// İlanın aciliyet durumu (acil yük, hemen yükleme, bugün vb.)
+  bool get isUrgent {
+    final pDate = pickupDate?.toLowerCase() ?? '';
+    if (pDate.contains('acil') ||
+        pDate.contains('hemen') ||
+        pDate.contains('bugün') ||
+        pDate.contains('bugun')) {
+      return true;
+    }
+    final lType = loadType?.toLowerCase() ?? '';
+    if (lType.contains('acil')) {
+      return true;
+    }
+    final text = rawText?.toLowerCase() ?? '';
+    if (RegExp(
+      r'\b(acil|acildir|acill|hemen\s+y[uü]kleme|saatli|yetis|yetiş)\b',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// İlanla ilişkili tüm geçerli telefon numaraları (tekrarsız ve temiz)
+  List<String> get allPhones {
+    final set = <String>{};
+
+    void addPhone(String? raw) {
+      if (raw == null) return;
+      final parts = raw.split(RegExp(r'[/,;\s|]+'));
+      for (final p in parts) {
+        final digits = p.replaceAll(RegExp(r'\D'), '');
+        String? clean;
+        if (digits.length == 11 && digits.startsWith('05')) {
+          clean = digits;
+        } else if (digits.length == 10 && digits.startsWith('5')) {
+          clean = '0$digits';
+        } else if (digits.length == 12 && digits.startsWith('905')) {
+          clean = '0${digits.substring(2)}';
+        }
+        if (clean != null && clean.length == 11) {
+          set.add(clean);
+        }
+      }
+    }
+
+    // 1. contactPhones listesindeki numaralar
+    for (final ph in contactPhones) {
+      addPhone(ph);
+    }
+
+    // 2. primary contactPhone
+    addPhone(contactPhone);
+
+    // 3. rawText içindeki tüm Türkiye cep numaraları (05xx ...)
+    if (rawText != null) {
+      final matches = RegExp(
+        r'(?:(?:\+?90)|0)?\s*(5\d{2})[\s.-]*(\d{3})[\s.-]*(\d{2})[\s.-]*(\d{2})',
+      ).allMatches(rawText!);
+      for (final m in matches) {
+        final formatted =
+            '0${m.group(1)}${m.group(2)}${m.group(3)}${m.group(4)}';
+        if (formatted.length == 11) {
+          set.add(formatted);
+        }
+      }
+    }
+
+    final list = set.toList();
+    if (list.isNotEmpty) return list;
+    if (contactPhone.isNotEmpty) return [contactPhone];
+    return const [];
+  }
+
+  /// WhatsApp / İlan mesajının hiçbir kesintiye uğramamış tam orijinal hali
+  String get originalRawText {
+    if (rawText != null && rawText!.trim().isNotEmpty) {
+      return rawText!.trim();
+    }
+    return relevantRawText;
+  }
+
+  /// Eğer rawText içinde birden fazla ilan varsa (toplu WhatsApp mesajı),
+  /// sadece bu ilana (kalkış veya varış) ait satırları ve irtibat bilgisini kesip getirir.
+  String get relevantRawText {
+    if (rawText == null || rawText!.trim().isEmpty) return '';
+    final text = rawText!.trim();
+
+    final lines = text
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    if (lines.length <= 2) {
+      return text;
+    }
+
+    final oNorm = _norm(originCity);
+    final dNorm = _norm(destinationCity);
+    final oDist = originDistrict != null ? _norm(originDistrict!) : '';
+    final dDist = destinationDistrict != null ? _norm(destinationDistrict!) : '';
+
+    final matchingLines = <String>[];
+    final contactLines = <String>[];
+
+    for (final line in lines) {
+      final lineNorm = _norm(line);
+      final hasOrigin = (oNorm.isNotEmpty && lineNorm.contains(oNorm)) ||
+          (oDist.isNotEmpty && lineNorm.contains(oDist));
+      final hasDest = (dNorm.isNotEmpty && lineNorm.contains(dNorm)) ||
+          (dDist.isNotEmpty && lineNorm.contains(dDist));
+
+      if (hasOrigin || hasDest) {
+        matchingLines.add(line);
+      } else {
+        // İletişim / telefon satırları (örn: İrtibat, Tel, 05xx)
+        final isContact = lineNorm.contains('tel') ||
+            lineNorm.contains('irtibat') ||
+            lineNorm.contains('iletisim') ||
+            lineNorm.contains('ara') ||
+            RegExp(r'(?:0?5\d{2})[\s.-]*\d{3}').hasMatch(line);
+        if (isContact) {
+          contactLines.add(line);
+        }
+      }
+    }
+
+    // Eğer bu ilana ait satırlar bulunduysa ve tüm mesajdan daha az satır içeriyorsa
+    if (matchingLines.isNotEmpty && matchingLines.length < lines.length) {
+      return [...matchingLines, ...contactLines].join('\n');
+    }
+
+    return text;
+  }
+
+  static String _norm(String s) => s
+      .toLowerCase()
+      .replaceAll('ı', 'i')
+      .replaceAll('ş', 's')
+      .replaceAll('ğ', 'g')
+      .replaceAll('ü', 'u')
+      .replaceAll('ö', 'o')
+      .replaceAll('ç', 'c')
+      .trim();
+
   static VehicleType? _parseVehicleType(String? value) {
     if (value == null) return null;
     final v = value.trim().toLowerCase();

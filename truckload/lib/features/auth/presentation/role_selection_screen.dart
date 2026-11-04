@@ -68,32 +68,27 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
                   child: Column(
                     children: [
                       Container(
-                        width: 76,
-                        height: 76,
+                        width: 84,
+                        height: 84,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF281347), Color(0xFF15082B)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: AppTheme.primaryPurpleLight.withValues(alpha: 0.5),
-                            width: 1.5,
+                            color: const Color(0xFFEAA638),
+                            width: 2,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: AppTheme.primaryPurple.withValues(alpha: 0.3),
-                              blurRadius: 24,
-                              offset: const Offset(0, 8),
+                              color: const Color(0xFFEAA638).withValues(alpha: 0.35),
+                              blurRadius: 20,
+                              offset: const Offset(0, 6),
                             ),
                           ],
                         ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.local_shipping_rounded,
-                          color: AppTheme.textLight,
-                          size: 38,
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/images/app_logo.png',
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppTheme.space3),

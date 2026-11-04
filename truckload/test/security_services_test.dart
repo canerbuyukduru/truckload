@@ -42,6 +42,14 @@ void main() {
   group('SmsProtectionService Tests', () {
     final smsService = SmsProtectionService();
 
+    setUp(() {
+      SmsProtectionService.isLimitEnabled = true;
+    });
+
+    tearDown(() {
+      SmsProtectionService.isLimitEnabled = false;
+    });
+
     test('enforces 60-second cooldown between consecutive SMS requests', () async {
       await smsService.resetHistory();
       const phone = '05061234567';
@@ -69,6 +77,16 @@ void main() {
       final result = await smsService.canSendSms(phone);
       expect(result.allowed, isFalse);
       expect(result.errorMessage, contains('günlük SMS doğrulama limitine'));
+    });
+
+    test('when isLimitEnabled is false, all requests are allowed immediately', () async {
+      SmsProtectionService.isLimitEnabled = false;
+      const phone = '05321112233';
+      for (var i = 0; i < 10; i++) {
+        final res = await smsService.canSendSms(phone);
+        expect(res.allowed, isTrue);
+        await smsService.recordSmsSent(phone);
+      }
     });
   });
 

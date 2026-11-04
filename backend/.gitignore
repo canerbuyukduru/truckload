@@ -1,5 +1,13 @@
 node_modules/
 dist/
 .env
+.env.*
 auth/
+auth*/
+auth_backup*/
+**/auth_backup*/
+logs/
 *.log
+whatsapp_qr.html
+whatsapp_qr.png
+.DS_Store

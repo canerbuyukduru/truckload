@@ -48,6 +48,10 @@ dependencies:
 
   # Modern tipografi — Inter (ui-ux-pro-max önerisi: premium productivity)
   google_fonts: ^6.2.1
+  flutter_local_notifications: ^22.3.2
+  share_plus: ^13.3.1
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
 
 dev_dependencies:
   flutter_test:
@@ -59,3 +63,4 @@ flutter:
 
   assets:
     - assets/data/
+    - assets/images/

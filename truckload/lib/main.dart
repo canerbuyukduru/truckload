@@ -1,4 +1,5 @@
 // lib/main.dart
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,9 +7,15 @@ import 'core/config/data_source_config.dart';
 import 'core/config/llm_config.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/city_service.dart';
+import 'core/services/notification_service.dart';
+import 'core/services/supabase_load_service.dart';
 import 'core/services/user_service.dart';
 import 'core/theme/app_theme.dart';
-import 'features/auth/presentation/role_selection_screen.dart';
+import 'features/driver/presentation/driver_main_shell.dart';
+import 'features/loads/presentation/screens/load_detail_screen.dart';
+import 'features/loads/presentation/screens/shipper_home_screen.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,13 +36,33 @@ Future<void> main() async {
   await AuthService().load();
   await LlmConfig().load();
 
-  // Supabase canlı yük feed'i (WhatsApp backend'inden). Opsiyonel —
-  // --dart-define=USE_SUPABASE=true verilmediyse Mock kullanılmaya devam eder.
+  // Supabase canlı yük feed'i (WhatsApp backend'inden).
   if (DataSourceConfig.useSupabase && DataSourceConfig.hasSupabaseConfig) {
-    await Supabase.initialize(
-      url: DataSourceConfig.supabaseUrl,
-      publishableKey: DataSourceConfig.supabaseAnonKey,
-    );
+    try {
+      await Supabase.initialize(
+        url: DataSourceConfig.supabaseUrl,
+        publishableKey: DataSourceConfig.supabaseAnonKey,
+      );
+      // Canlı ilanları arka planda beklemeden asenkron önbelleğe al (Açılışı kilitlemez)
+      unawaited(SupabaseLoadService().getLoads());
+    } catch (e) {
+      debugPrint('[SUPABASE_INIT_ERROR] $e');
+    }
+  }
+
+  // Bildirim servisini başlat (Heads-up / status-bar ve Supabase Realtime dinleyici)
+  try {
+    NotificationService.onNotificationLoadTapped = (loadId) async {
+      final load = await SupabaseLoadService().getById(loadId);
+      if (load != null) {
+        appNavigatorKey.currentState?.push(
+          MaterialPageRoute(builder: (_) => LoadDetailScreen(load: load)),
+        );
+      }
+    };
+    await NotificationService().initialize();
+  } catch (e) {
+    debugPrint('[NOTIFICATION_INIT_ERROR] $e');
   }
 
   runApp(const TruckLoadApp());
@@ -46,13 +73,36 @@ class TruckLoadApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Her uygulama açılışında rol seçimi — ekrana yönlendirmeyi
-    // RoleSelectionScreen'in kendisi yapar (yük veren → login/anasayfa, taşıyıcı → chatbot).
+    // Sıfır Sürtünmeli Keşfet Modu:
+    // Tır şoförleri için kapıda hiçbir şifre/kayıt engeli olmadan doğrudan
+    // ana ekran (DriverMainShell) açılır; yükleri serbestçe arayabilir.
+    // Yalnızca rolü özel olarak 'shipper' (yük veren) seçilmişse Shipper ekranı açılır.
+    Widget initialScreen;
+    if (UserService().role == UserRole.shipper) {
+      initialScreen = const ShipperHomeScreen();
+    } else {
+      initialScreen = const DriverMainShell();
+    }
+
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'YükBul',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const RoleSelectionScreen(),
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        // Aşırı sistem yazı tipi büyütmelerinde (fontScale > 1.20) UI taşmalarını önlemek
+        // ve her türlü küçük/büyük ekranda kusursuz görünüm sağlamak için ölçeklemeyi dengeler
+        final clampedScale = mediaQuery.textScaler.clamp(
+          minScaleFactor: 0.85,
+          maxScaleFactor: 1.20,
+        );
+        return MediaQuery(
+          data: mediaQuery.copyWith(textScaler: clampedScale),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: initialScreen,
     );
   }
 }

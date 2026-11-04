@@ -10,6 +10,15 @@ screen*.png
 # 3. cihaz olarak bağlanır. Her developer kendi QR'ını tarar.
 backend/auth/
 backend/**/auth/
+backend/auth_backup*/
+backend/**/auth_backup*/
+auth_backup*/
+**/auth_backup*/
+backend/auth_info_baileys/
+**/auth_info_baileys/
+backend/logs/
+whatsapp_qr.*
+**/whatsapp_qr.*
 
 # Android imza anahtarları
 truckload/android/key.properties
